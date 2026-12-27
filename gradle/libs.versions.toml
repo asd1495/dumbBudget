@@ -1,10 +1,10 @@
 [versions]
-agp = "8.9.1"
-kotlin = "2.1.20"
-ksp = "2.1.20-1.0.32"
-hilt = "2.56"
+agp = "9.1.0"
+kotlin = "2.3.0"
+ksp = "2.3.6"
+hilt = "2.59.2"
 hiltNavigationCompose = "1.2.0"
-room = "2.7.0"
+room = "2.8.5"
 sqlcipher = "4.8.0"
 sqlite = "2.5.0"
 onnxruntime = "1.21.0"
@@ -70,7 +70,6 @@ androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }

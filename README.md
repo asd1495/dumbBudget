@@ -21,9 +21,9 @@ Aplicación Android (14+) de finanzas personales **Offline-First**, **Privacy-Fi
 - `:feature:settings` — Preferencias (tema AMOLED, seguridad, gestión de modelos locales).
 
 ## Requisitos de Compilación
-- **JDK:** 17 o 21
+- **JDK:** 17, 21 o 25 (compatible con el JBR embebido de Android Studio Rabbit 3 / 2026.2.3)
 - **Android SDK:** `compileSdk = 35`, `minSdk = 34` (Android 14+)
-- **Gradle:** 8.11.1 (via `./gradlew`)
+- **Gradle:** 9.3.1 (via `./gradlew`) · **AGP:** 9.1.0 · **Kotlin:** 2.3.0
 
 ## Comandos Útiles
 ```bash
