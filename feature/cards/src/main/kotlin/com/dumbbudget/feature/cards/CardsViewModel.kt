@@ -2,8 +2,8 @@ package com.dumbbudget.feature.cards
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.dumbbudget.core.database.dao.CreditCardDao
-import com.dumbbudget.core.database.mapper.toDomain
+import com.dumbbudget.core.database.repository.CreditCardRepository
+import com.dumbbudget.core.database.repository.UserPreferencesRepository
 import com.dumbbudget.core.model.DebtStrategyType
 import com.dumbbudget.feature.cards.domain.CalculateDebtStrategyUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -17,7 +17,8 @@ import javax.inject.Inject
 
 @HiltViewModel
 class CardsViewModel @Inject constructor(
-    creditCardDao: CreditCardDao,
+    creditCardRepository: CreditCardRepository,
+    userPreferencesRepository: UserPreferencesRepository,
     private val calculateDebtStrategyUseCase: CalculateDebtStrategyUseCase,
 ) : ViewModel() {
 
@@ -25,22 +26,23 @@ class CardsViewModel @Inject constructor(
     private val simulationBudgetCents = MutableStateFlow<Long?>(null)
 
     val uiState: StateFlow<CardsUiState> = combine(
-        creditCardDao.observeActiveCards(),
+        creditCardRepository.observeActiveCards(),
         selectedStrategy,
         simulationBudgetCents,
-    ) { cardEntities, strategy, budgetCents ->
-        val domainCards = cardEntities.map { it.toDomain() }
+        userPreferencesRepository.observePreferences(),
+    ) { cards, strategy, budgetCents, prefs ->
         val plan = budgetCents?.let { budget ->
             calculateDebtStrategyUseCase(
-                cards = domainCards,
+                cards = cards,
                 availableBudgetCents = budget,
                 strategy = strategy,
             )
         }
         CardsUiState.Success(
-            cards = domainCards,
+            cards = cards,
             selectedStrategy = strategy,
             simulatedPlan = plan,
+            isLocalSlmAvailable = prefs.isLocalSlmInstalled,
         ) as CardsUiState
     }
         .catch { emit(CardsUiState.Error(it)) }

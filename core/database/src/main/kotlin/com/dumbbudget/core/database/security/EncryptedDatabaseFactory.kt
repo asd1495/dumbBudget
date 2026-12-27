@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import com.dumbbudget.core.database.DumbBudgetDatabase
+import com.dumbbudget.core.database.migration.DatabaseMigrations
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 /**
@@ -40,6 +41,7 @@ object EncryptedDatabaseFactory {
             DATABASE_NAME,
         )
             .openHelperFactory(openHelperFactory)
+            .addMigrations(*DatabaseMigrations.ALL)
             .build()
     }
 }

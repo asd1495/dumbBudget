@@ -17,6 +17,9 @@ interface CreditCardDao {
     @Upsert
     suspend fun upsert(card: CreditCardEntity)
 
+    @Query("UPDATE credit_cards SET currentBalanceCents = MAX(0, currentBalanceCents + :deltaCents) WHERE id = :id")
+    suspend fun adjustCurrentBalance(id: String, deltaCents: Long)
+
     @Query("UPDATE credit_cards SET isActive = 0 WHERE id = :id")
     suspend fun archive(id: String)
 }

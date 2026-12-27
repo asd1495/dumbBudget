@@ -8,10 +8,12 @@ import com.dumbbudget.core.database.dao.AccountDao
 import com.dumbbudget.core.database.dao.CategoryDao
 import com.dumbbudget.core.database.dao.CreditCardDao
 import com.dumbbudget.core.database.dao.TransactionDao
+import com.dumbbudget.core.database.dao.UserPreferencesDao
 import com.dumbbudget.core.database.entity.AccountEntity
 import com.dumbbudget.core.database.entity.CategoryEntity
 import com.dumbbudget.core.database.entity.CreditCardEntity
 import com.dumbbudget.core.database.entity.TransactionEntity
+import com.dumbbudget.core.database.entity.UserPreferencesEntity
 import java.time.Instant
 
 @Database(
@@ -20,8 +22,9 @@ import java.time.Instant
         CategoryEntity::class,
         TransactionEntity::class,
         CreditCardEntity::class,
+        UserPreferencesEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 @TypeConverters(DumbBudgetTypeConverters::class)
@@ -30,6 +33,7 @@ abstract class DumbBudgetDatabase : RoomDatabase() {
     abstract fun categoryDao(): CategoryDao
     abstract fun transactionDao(): TransactionDao
     abstract fun creditCardDao(): CreditCardDao
+    abstract fun userPreferencesDao(): UserPreferencesDao
 }
 
 class DumbBudgetTypeConverters {

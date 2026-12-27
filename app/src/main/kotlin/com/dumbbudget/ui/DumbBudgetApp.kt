@@ -29,8 +29,6 @@ import com.dumbbudget.ui.navigation.TopLevelDestination
 @Composable
 fun DumbBudgetApp(
     windowSizeClass: WindowSizeClass,
-    amoledPureBlackEnabled: Boolean,
-    onToggleAmoledPureBlack: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val navController = rememberNavController()
@@ -92,10 +90,7 @@ fun DumbBudgetApp(
                 AnalyticsRoute()
             }
             composable(TopLevelDestination.SETTINGS.route) {
-                SettingsRoute(
-                    amoledPureBlackEnabled = amoledPureBlackEnabled,
-                    onToggleAmoledPureBlack = onToggleAmoledPureBlack,
-                )
+                SettingsRoute()
             }
         }
     }

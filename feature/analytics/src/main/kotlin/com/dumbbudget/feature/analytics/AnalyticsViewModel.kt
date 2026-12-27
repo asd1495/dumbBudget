@@ -2,8 +2,7 @@ package com.dumbbudget.feature.analytics
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.dumbbudget.core.database.dao.TransactionDao
-import com.dumbbudget.core.database.mapper.toDomain
+import com.dumbbudget.core.database.repository.TransactionRepository
 import com.dumbbudget.core.model.TransactionType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -15,12 +14,11 @@ import javax.inject.Inject
 
 @HiltViewModel
 class AnalyticsViewModel @Inject constructor(
-    transactionDao: TransactionDao,
+    transactionRepository: TransactionRepository,
 ) : ViewModel() {
 
-    val uiState: StateFlow<AnalyticsUiState> = transactionDao.observeAll()
-        .map { entities ->
-            val transactions = entities.map { it.toDomain() }
+    val uiState: StateFlow<AnalyticsUiState> = transactionRepository.observeAll()
+        .map { transactions ->
             val income = transactions
                 .filter { it.type == TransactionType.INCOME }
                 .sumOf { it.amountCents }

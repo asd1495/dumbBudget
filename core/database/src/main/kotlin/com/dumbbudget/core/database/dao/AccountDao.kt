@@ -17,6 +17,9 @@ interface AccountDao {
     @Upsert
     suspend fun upsert(account: AccountEntity)
 
+    @Query("UPDATE accounts SET balanceCents = balanceCents + :deltaCents WHERE id = :id")
+    suspend fun adjustBalance(id: String, deltaCents: Long)
+
     @Query("UPDATE accounts SET isActive = 0 WHERE id = :id")
     suspend fun archive(id: String)
 }

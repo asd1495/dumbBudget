@@ -2,10 +2,9 @@ package com.dumbbudget.feature.dashboard
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.dumbbudget.core.database.dao.AccountDao
-import com.dumbbudget.core.database.dao.CreditCardDao
-import com.dumbbudget.core.database.dao.TransactionDao
-import com.dumbbudget.core.database.mapper.toDomain
+import com.dumbbudget.core.database.repository.AccountRepository
+import com.dumbbudget.core.database.repository.CreditCardRepository
+import com.dumbbudget.core.database.repository.TransactionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -16,26 +15,22 @@ import javax.inject.Inject
 
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
-    accountDao: AccountDao,
-    creditCardDao: CreditCardDao,
-    transactionDao: TransactionDao,
+    accountRepository: AccountRepository,
+    creditCardRepository: CreditCardRepository,
+    transactionRepository: TransactionRepository,
 ) : ViewModel() {
 
     val uiState: StateFlow<DashboardUiState> = combine(
-        accountDao.observeActiveAccounts(),
-        creditCardDao.observeActiveCards(),
-        transactionDao.observeAll(),
+        accountRepository.observeActiveAccounts(),
+        creditCardRepository.observeActiveCards(),
+        transactionRepository.observeAll(),
     ) { accounts, cards, transactions ->
-        val domainAccounts = accounts.map { it.toDomain() }
-        val domainCards = cards.map { it.toDomain() }
-        val recent = transactions.take(RECENT_TRANSACTIONS_LIMIT).map { it.toDomain() }
-
         DashboardUiState.Success(
-            totalBalanceCents = domainAccounts.sumOf { it.balanceCents },
-            totalCardDebtCents = domainCards.sumOf { it.currentBalanceCents },
-            activeAccountsCount = domainAccounts.size,
-            activeCardsCount = domainCards.size,
-            recentTransactions = recent,
+            totalBalanceCents = accounts.sumOf { it.balanceCents },
+            totalCardDebtCents = cards.sumOf { it.currentBalanceCents },
+            activeAccountsCount = accounts.size,
+            activeCardsCount = cards.size,
+            recentTransactions = transactions.take(RECENT_TRANSACTIONS_LIMIT),
         ) as DashboardUiState
     }
         .catch { emit(DashboardUiState.Error(it)) }

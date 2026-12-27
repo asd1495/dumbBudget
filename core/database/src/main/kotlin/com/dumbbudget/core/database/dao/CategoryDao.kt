@@ -11,8 +11,14 @@ interface CategoryDao {
     @Query("SELECT * FROM categories ORDER BY name ASC")
     fun observeAll(): Flow<List<CategoryEntity>>
 
+    @Query("SELECT * FROM categories WHERE type = :type ORDER BY name ASC")
+    fun observeByType(type: String): Flow<List<CategoryEntity>>
+
     @Query("SELECT * FROM categories WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): CategoryEntity?
+
+    @Query("SELECT COUNT(*) FROM categories")
+    suspend fun count(): Int
 
     @Upsert
     suspend fun upsertAll(categories: List<CategoryEntity>)

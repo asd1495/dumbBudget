@@ -3,9 +3,8 @@ package com.dumbbudget.feature.transactions
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dumbbudget.core.ai.TransactionClassifier
-import com.dumbbudget.core.database.dao.CategoryDao
-import com.dumbbudget.core.database.dao.TransactionDao
-import com.dumbbudget.core.database.mapper.toDomain
+import com.dumbbudget.core.database.repository.CategoryRepository
+import com.dumbbudget.core.database.repository.TransactionRepository
 import com.dumbbudget.core.model.Category
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,19 +19,19 @@ import javax.inject.Inject
 
 @HiltViewModel
 class TransactionsViewModel @Inject constructor(
-    transactionDao: TransactionDao,
-    private val categoryDao: CategoryDao,
+    transactionRepository: TransactionRepository,
+    private val categoryRepository: CategoryRepository,
     private val transactionClassifier: TransactionClassifier,
 ) : ViewModel() {
 
     private val suggestedCategory = MutableStateFlow<Category?>(null)
 
     val uiState: StateFlow<TransactionsUiState> = combine(
-        transactionDao.observeAll(),
+        transactionRepository.observeAll(),
         suggestedCategory,
-    ) { entities, suggestion ->
+    ) { transactions, suggestion ->
         TransactionsUiState.Success(
-            transactions = entities.map { it.toDomain() },
+            transactions = transactions,
             suggestedCategory = suggestion,
         ) as TransactionsUiState
     }
@@ -47,7 +46,7 @@ class TransactionsViewModel @Inject constructor(
         viewModelScope.launch {
             val suggestion = transactionClassifier.classify(note)
             if (suggestion != null && suggestion.isHighConfidence) {
-                val categories = categoryDao.observeAll().first().map { it.toDomain() }
+                val categories = categoryRepository.observeAll().first()
                 suggestedCategory.value = categories.getOrNull(suggestion.categoryIndex)
             } else {
                 suggestedCategory.value = null

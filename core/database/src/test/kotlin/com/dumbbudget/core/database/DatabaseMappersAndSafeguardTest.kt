@@ -2,6 +2,7 @@ package com.dumbbudget.core.database
 
 import com.dumbbudget.core.database.mapper.toDomain
 import com.dumbbudget.core.database.mapper.toEntity
+import com.dumbbudget.core.database.migration.DatabaseMigrations
 import com.dumbbudget.core.database.security.DatabasePassphraseProvider
 import com.dumbbudget.core.database.security.EncryptedDatabaseFactory
 import com.dumbbudget.core.model.Account
@@ -11,6 +12,7 @@ import com.dumbbudget.core.model.CategoryType
 import com.dumbbudget.core.model.CreditCard
 import com.dumbbudget.core.model.Transaction
 import com.dumbbudget.core.model.TransactionType
+import com.dumbbudget.core.model.UserPreferences
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -62,6 +64,15 @@ class DatabaseMappersAndSafeguardTest {
             annualInterestRateBps = 6200,
         )
         assertEquals(card, card.toEntity().toDomain())
+
+        val prefs = UserPreferences(
+            amoledPureBlackEnabled = true,
+            defaultCurrencyCode = "USD",
+            isLocalSlmInstalled = false,
+        )
+        assertEquals(prefs, prefs.toEntity().toDomain())
+        assertEquals(1, DatabaseMigrations.MIGRATION_1_2.startVersion)
+        assertEquals(2, DatabaseMigrations.MIGRATION_1_2.endVersion)
     }
 
     @Test(expected = IllegalArgumentException::class)

@@ -4,6 +4,7 @@ import com.dumbbudget.core.database.entity.AccountEntity
 import com.dumbbudget.core.database.entity.CategoryEntity
 import com.dumbbudget.core.database.entity.CreditCardEntity
 import com.dumbbudget.core.database.entity.TransactionEntity
+import com.dumbbudget.core.database.entity.UserPreferencesEntity
 import com.dumbbudget.core.model.Account
 import com.dumbbudget.core.model.AccountType
 import com.dumbbudget.core.model.Category
@@ -11,6 +12,7 @@ import com.dumbbudget.core.model.CategoryType
 import com.dumbbudget.core.model.CreditCard
 import com.dumbbudget.core.model.Transaction
 import com.dumbbudget.core.model.TransactionType
+import com.dumbbudget.core.model.UserPreferences
 
 fun AccountEntity.toDomain(): Account = Account(
     id = id,
@@ -92,4 +94,17 @@ fun CreditCard.toEntity(): CreditCardEntity = CreditCardEntity(
     paymentDueDay = paymentDueDay,
     annualInterestRateBps = annualInterestRateBps,
     isActive = isActive,
+)
+
+fun UserPreferencesEntity.toDomain(): UserPreferences = UserPreferences(
+    amoledPureBlackEnabled = amoledPureBlackEnabled,
+    defaultCurrencyCode = defaultCurrencyCode,
+    isLocalSlmInstalled = isLocalSlmInstalled,
+)
+
+fun UserPreferences.toEntity(): UserPreferencesEntity = UserPreferencesEntity(
+    id = UserPreferencesEntity.SINGLETON_ID,
+    amoledPureBlackEnabled = amoledPureBlackEnabled,
+    defaultCurrencyCode = defaultCurrencyCode,
+    isLocalSlmInstalled = isLocalSlmInstalled,
 )

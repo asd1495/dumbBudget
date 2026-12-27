@@ -6,6 +6,19 @@ import com.dumbbudget.core.database.dao.AccountDao
 import com.dumbbudget.core.database.dao.CategoryDao
 import com.dumbbudget.core.database.dao.CreditCardDao
 import com.dumbbudget.core.database.dao.TransactionDao
+import com.dumbbudget.core.database.dao.UserPreferencesDao
+import com.dumbbudget.core.database.repository.AccountRepository
+import com.dumbbudget.core.database.repository.CategoryRepository
+import com.dumbbudget.core.database.repository.CreditCardRepository
+import com.dumbbudget.core.database.repository.DatabaseTransactionRunner
+import com.dumbbudget.core.database.repository.OfflineAccountRepository
+import com.dumbbudget.core.database.repository.OfflineCategoryRepository
+import com.dumbbudget.core.database.repository.OfflineCreditCardRepository
+import com.dumbbudget.core.database.repository.OfflineTransactionRepository
+import com.dumbbudget.core.database.repository.OfflineUserPreferencesRepository
+import com.dumbbudget.core.database.repository.RoomTransactionRunner
+import com.dumbbudget.core.database.repository.TransactionRepository
+import com.dumbbudget.core.database.repository.UserPreferencesRepository
 import com.dumbbudget.core.database.security.AndroidKeystorePassphraseProvider
 import com.dumbbudget.core.database.security.DatabasePassphraseProvider
 import com.dumbbudget.core.database.security.EncryptedDatabaseFactory
@@ -19,13 +32,49 @@ import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
-abstract class DatabaseSecurityModule {
+abstract class DatabaseBindingsModule {
 
     @Binds
     @Singleton
     abstract fun bindPassphraseProvider(
         impl: AndroidKeystorePassphraseProvider,
     ): DatabasePassphraseProvider
+
+    @Binds
+    @Singleton
+    abstract fun bindTransactionRunner(
+        impl: RoomTransactionRunner,
+    ): DatabaseTransactionRunner
+
+    @Binds
+    @Singleton
+    abstract fun bindAccountRepository(
+        impl: OfflineAccountRepository,
+    ): AccountRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindCategoryRepository(
+        impl: OfflineCategoryRepository,
+    ): CategoryRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindTransactionRepository(
+        impl: OfflineTransactionRepository,
+    ): TransactionRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindCreditCardRepository(
+        impl: OfflineCreditCardRepository,
+    ): CreditCardRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindUserPreferencesRepository(
+        impl: OfflineUserPreferencesRepository,
+    ): UserPreferencesRepository
 }
 
 @Module
@@ -53,4 +102,8 @@ object DatabaseModule {
 
     @Provides
     fun provideCreditCardDao(database: DumbBudgetDatabase): CreditCardDao = database.creditCardDao()
+
+    @Provides
+    fun provideUserPreferencesDao(database: DumbBudgetDatabase): UserPreferencesDao =
+        database.userPreferencesDao()
 }

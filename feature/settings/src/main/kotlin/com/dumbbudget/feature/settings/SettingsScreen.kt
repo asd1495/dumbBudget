@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -18,20 +19,18 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+private val SUPPORTED_CURRENCIES = listOf("MXN", "USD", "EUR")
+
 @Composable
 fun SettingsRoute(
-    amoledPureBlackEnabled: Boolean,
-    onToggleAmoledPureBlack: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     SettingsScreen(
-        uiState = uiState.copy(amoledPureBlackEnabled = amoledPureBlackEnabled),
-        onToggleAmoledPureBlack = { enabled ->
-            viewModel.setAmoledPureBlack(enabled)
-            onToggleAmoledPureBlack(enabled)
-        },
+        uiState = uiState,
+        onToggleAmoledPureBlack = viewModel::setAmoledPureBlack,
+        onCurrencySelected = viewModel::setDefaultCurrencyCode,
         modifier = modifier,
     )
 }
@@ -40,6 +39,7 @@ fun SettingsRoute(
 fun SettingsScreen(
     uiState: SettingsUiState,
     onToggleAmoledPureBlack: (Boolean) -> Unit,
+    onCurrencySelected: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -67,6 +67,27 @@ fun SettingsScreen(
                     checked = uiState.amoledPureBlackEnabled,
                     onCheckedChange = onToggleAmoledPureBlack,
                 )
+            }
+        }
+
+        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Moneda por defecto",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SUPPORTED_CURRENCIES.forEach { code ->
+                        FilterChip(
+                            selected = uiState.defaultCurrencyCode == code,
+                            onClick = { onCurrencySelected(code) },
+                            label = { Text(code) },
+                        )
+                    }
+                }
             }
         }
 
