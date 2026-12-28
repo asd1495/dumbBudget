@@ -28,7 +28,10 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -94,7 +97,12 @@ fun QuickTransactionBottomSheet(
     onSaveClick: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val amountFocusRequester = remember { FocusRequester() }
     val draft = state.draft
+
+    LaunchedEffect(Unit) {
+        amountFocusRequester.requestFocus()
+    }
     val matchingCategories = state.categories.filter { category ->
         when (draft.type) {
             TransactionType.INCOME -> category.type == CategoryType.INCOME
@@ -129,15 +137,23 @@ fun QuickTransactionBottomSheet(
                 }
             }
 
+            Text(
+                text = "Monto",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
             OutlinedTextField(
                 value = draft.amountText,
                 onValueChange = onAmountChanged,
-                label = { Text("Monto") },
+                prefix = { Text("$") },
                 placeholder = { Text("0.00") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 isError = draft.validationError != null,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(amountFocusRequester),
             )
 
             OutlinedTextField(

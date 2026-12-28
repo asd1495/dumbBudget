@@ -335,9 +335,13 @@ private fun AddAccountBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var name by rememberSaveable { mutableStateOf("") }
     var selectedType by rememberSaveable { mutableStateOf(AccountType.CHECKING) }
-    var balanceText by rememberSaveable { mutableStateOf("0.00") }
+    var balanceText by rememberSaveable { mutableStateOf("") }
 
-    val parsedBalance = MoneyFormatter.parseAmountToCents(balanceText, allowZero = true)
+    val parsedBalance = if (balanceText.isBlank()) {
+        0L
+    } else {
+        MoneyFormatter.parseAmountToCents(balanceText, allowZero = true)
+    }
     val canSave = name.isNotBlank() && parsedBalance != null
 
     ModalBottomSheet(
@@ -378,10 +382,17 @@ private fun AddAccountBottomSheet(
                 }
             }
 
+            Text(
+                text = "Saldo inicial",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
             OutlinedTextField(
                 value = balanceText,
                 onValueChange = { balanceText = it },
-                label = { Text("Saldo inicial") },
+                prefix = { Text("$") },
+                placeholder = { Text("0.00") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 isError = balanceText.isNotBlank() && parsedBalance == null,
