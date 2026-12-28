@@ -3,36 +3,99 @@ package com.dumbbudget.feature.transactions
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dumbbudget.core.ai.TransactionClassifier
+import com.dumbbudget.core.common.money.MoneyFormatter
+import com.dumbbudget.core.database.repository.AccountRepository
 import com.dumbbudget.core.database.repository.CategoryRepository
+import com.dumbbudget.core.database.repository.CreditCardRepository
 import com.dumbbudget.core.database.repository.TransactionRepository
+import com.dumbbudget.core.database.repository.UserPreferencesRepository
+import com.dumbbudget.core.model.Account
+import com.dumbbudget.core.model.AccountType
 import com.dumbbudget.core.model.Category
+import com.dumbbudget.core.model.CategoryType
+import com.dumbbudget.core.model.Transaction
+import com.dumbbudget.core.model.TransactionType
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.util.UUID
 import javax.inject.Inject
 
+@OptIn(FlowPreview::class)
 @HiltViewModel
 class TransactionsViewModel @Inject constructor(
-    transactionRepository: TransactionRepository,
+    private val transactionRepository: TransactionRepository,
+    private val accountRepository: AccountRepository,
+    private val creditCardRepository: CreditCardRepository,
     private val categoryRepository: CategoryRepository,
+    private val userPreferencesRepository: UserPreferencesRepository,
     private val transactionClassifier: TransactionClassifier,
 ) : ViewModel() {
 
+    private val activeFilter = MutableStateFlow<TransactionType?>(null)
+    private val draft = MutableStateFlow(QuickCaptureDraft())
+    private val noteForClassification = MutableStateFlow("")
     private val suggestedCategory = MutableStateFlow<Category?>(null)
 
-    val uiState: StateFlow<TransactionsUiState> = combine(
+    private val dataSnapshot = combine(
         transactionRepository.observeAll(),
-        suggestedCategory,
-    ) { transactions, suggestion ->
-        TransactionsUiState.Success(
+        accountRepository.observeActiveAccounts(),
+        creditCardRepository.observeActiveCards(),
+        categoryRepository.observeAll(),
+        userPreferencesRepository.observePreferences(),
+    ) { transactions, accounts, cards, categories, prefs ->
+        TransactionsDataSnapshot(
             transactions = transactions,
+            accounts = accounts,
+            creditCards = cards,
+            categories = categories,
+            currencyCode = prefs.defaultCurrencyCode,
+        )
+    }
+
+    val uiState: StateFlow<TransactionsUiState> = combine(
+        dataSnapshot,
+        activeFilter,
+        suggestedCategory,
+        draft,
+    ) { snapshot, filter, suggestion, currentDraft ->
+        val filteredTransactions = if (filter == null) {
+            snapshot.transactions
+        } else {
+            snapshot.transactions.filter { it.type == filter }
+        }
+        val matchingCategories = snapshot.categories.filter { it.type == currentDraft.type.toCategoryType() }
+        val resolvedDraft = currentDraft.copy(
+            selectedAccountId = currentDraft.selectedAccountId
+                ?.takeIf { id -> snapshot.accounts.any { it.id == id } }
+                ?: snapshot.accounts.firstOrNull()?.id,
+            selectedCategoryId = currentDraft.selectedCategoryId
+                ?.takeIf { id -> matchingCategories.any { it.id == id } }
+                ?: matchingCategories.firstOrNull()?.id,
+        )
+
+        TransactionsUiState.Success(
+            transactions = filteredTransactions,
+            accounts = snapshot.accounts,
+            creditCards = snapshot.creditCards,
+            categories = snapshot.categories,
+            categoriesById = snapshot.categories.associateBy { it.id },
+            accountsById = snapshot.accounts.associateBy { it.id },
+            currencyCode = snapshot.currencyCode,
+            activeFilter = filter,
             suggestedCategory = suggestion,
+            draft = resolvedDraft,
         ) as TransactionsUiState
     }
         .catch { emit(TransactionsUiState.Error(it)) }
@@ -42,24 +105,188 @@ class TransactionsViewModel @Inject constructor(
             initialValue = TransactionsUiState.Loading,
         )
 
-    fun onNoteChanged(note: String) {
+    init {
         viewModelScope.launch {
-            val suggestion = transactionClassifier.classify(note)
-            if (suggestion != null && suggestion.isHighConfidence) {
-                val categories = categoryRepository.observeAll().first()
-                suggestedCategory.value = categories.getOrNull(suggestion.categoryIndex)
-            } else {
-                suggestedCategory.value = null
-            }
+            noteForClassification
+                .debounce(CLASSIFIER_DEBOUNCE_MS)
+                .distinctUntilChanged()
+                .collect { note ->
+                    classifyNote(note)
+                }
         }
+    }
+
+    fun onFilterSelected(filter: TransactionType?) {
+        activeFilter.value = filter
+    }
+
+    fun onTransactionTypeSelected(type: TransactionType) {
+        draft.update {
+            it.copy(
+                type = type,
+                selectedCreditCardId = if (type == TransactionType.INCOME) null else it.selectedCreditCardId,
+                selectedCategoryId = null,
+                validationError = null,
+            )
+        }
+        suggestedCategory.value = null
+    }
+
+    fun onAmountChanged(amountText: String) {
+        draft.update { it.copy(amountText = amountText, validationError = null) }
+    }
+
+    fun onNoteChanged(note: String) {
+        draft.update { it.copy(note = note) }
+        noteForClassification.value = note
+    }
+
+    fun onAccountSelected(accountId: String) {
+        draft.update {
+            it.copy(
+                selectedAccountId = accountId,
+                selectedCreditCardId = if (it.type == TransactionType.EXPENSE) null else it.selectedCreditCardId,
+                validationError = null,
+            )
+        }
+    }
+
+    fun onCreditCardSelected(creditCardId: String?) {
+        draft.update { it.copy(selectedCreditCardId = creditCardId, validationError = null) }
+    }
+
+    fun onCategorySelected(categoryId: String) {
+        draft.update { it.copy(selectedCategoryId = categoryId, validationError = null) }
+        suggestedCategory.value = null
+    }
+
+    fun applySuggestedCategory(category: Category) {
+        draft.update {
+            it.copy(
+                selectedCategoryId = category.id,
+                validationError = null,
+            )
+        }
+        suggestedCategory.value = null
     }
 
     fun clearSuggestion() {
         suggestedCategory.value = null
     }
 
+    fun resetDraft() {
+        draft.value = QuickCaptureDraft()
+        noteForClassification.value = ""
+        suggestedCategory.value = null
+    }
+
+    fun createDefaultCashAccount() {
+        viewModelScope.launch {
+            val prefs = userPreferencesRepository.observePreferences().first()
+            val newAccountId = UUID.randomUUID().toString()
+            accountRepository.upsert(
+                Account(
+                    id = newAccountId,
+                    name = "Efectivo",
+                    type = AccountType.CASH,
+                    balanceCents = 0L,
+                    currencyCode = prefs.defaultCurrencyCode,
+                    isActive = true,
+                ),
+            )
+            draft.update { it.copy(selectedAccountId = newAccountId, validationError = null) }
+        }
+    }
+
+    fun saveQuickTransaction(onSaved: () -> Unit = {}) {
+        val currentState = uiState.value as? TransactionsUiState.Success ?: return
+        val currentDraft = currentState.draft
+        val amountCents = MoneyFormatter.parseAmountToCents(currentDraft.amountText)
+        if (amountCents == null) {
+            draft.update { it.copy(validationError = "Ingresa un monto válido mayor a cero") }
+            return
+        }
+
+        val accountId = currentDraft.selectedAccountId
+        if (accountId == null) {
+            draft.update { it.copy(validationError = "Crea o selecciona una cuenta primero") }
+            return
+        }
+
+        val categoryId = currentDraft.selectedCategoryId
+        if (categoryId == null) {
+            draft.update { it.copy(validationError = "Selecciona una categoría") }
+            return
+        }
+
+        viewModelScope.launch {
+            draft.update { it.copy(isSaving = true, validationError = null) }
+            try {
+                transactionRepository.recordTransaction(
+                    Transaction(
+                        id = UUID.randomUUID().toString(),
+                        accountId = accountId,
+                        categoryId = categoryId,
+                        amountCents = amountCents,
+                        type = currentDraft.type,
+                        note = currentDraft.note.trim(),
+                        occurredAt = Instant.now(),
+                        creditCardId = currentDraft.selectedCreditCardId,
+                    ),
+                )
+                resetDraft()
+                onSaved()
+            } catch (e: Exception) {
+                draft.update {
+                    it.copy(
+                        isSaving = false,
+                        validationError = e.message ?: "No se pudo guardar el movimiento",
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteTransaction(transactionId: String) {
+        viewModelScope.launch {
+            transactionRepository.deleteTransaction(transactionId)
+        }
+    }
+
+    private suspend fun classifyNote(note: String) {
+        if (note.isBlank()) {
+            suggestedCategory.value = null
+            return
+        }
+        val suggestion = transactionClassifier.classify(note)
+        if (suggestion != null && suggestion.isHighConfidence) {
+            val categories = categoryRepository.observeAll().first()
+            suggestedCategory.value = categories.getOrNull(suggestion.categoryIndex)
+        } else {
+            suggestedCategory.value = null
+        }
+    }
+
     override fun onCleared() {
         transactionClassifier.releaseSession()
         super.onCleared()
     }
+
+    private companion object {
+        const val CLASSIFIER_DEBOUNCE_MS = 250L
+    }
+}
+
+private data class TransactionsDataSnapshot(
+    val transactions: List<Transaction>,
+    val accounts: List<Account>,
+    val creditCards: List<com.dumbbudget.core.model.CreditCard>,
+    val categories: List<Category>,
+    val currencyCode: String,
+)
+
+private fun TransactionType.toCategoryType(): CategoryType = when (this) {
+    TransactionType.INCOME -> CategoryType.INCOME
+    TransactionType.EXPENSE -> CategoryType.EXPENSE
+    TransactionType.TRANSFER -> CategoryType.TRANSFER
 }

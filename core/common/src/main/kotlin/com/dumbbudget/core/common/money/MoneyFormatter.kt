@@ -19,6 +19,22 @@ object MoneyFormatter {
             .movePointRight(2)
             .longValueExact()
 
+    /**
+     * Parses a user-entered decimal string (e.g. "125.50", "1,250.5", "40") into exact integer cents.
+     * Returns null if blank, malformed, non-positive (unless [allowZero] is true), or overflowing [Long].
+     */
+    fun parseAmountToCents(rawInput: String, allowZero: Boolean = false): Long? {
+        val cleaned = rawInput.trim().replace(",", "").replace(" ", "")
+        if (cleaned.isEmpty()) return null
+        val decimal = cleaned.toBigDecimalOrNull() ?: return null
+        val cents = runCatching { bigDecimalToCents(decimal) }.getOrNull() ?: return null
+        return when {
+            cents < 0L -> null
+            cents == 0L && !allowZero -> null
+            else -> cents
+        }
+    }
+
     fun formatCents(
         cents: Long,
         currencyCode: String = "MXN",
