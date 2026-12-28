@@ -3,16 +3,19 @@ package com.dumbbudget.feature.transactions
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dumbbudget.core.ai.TransactionClassifier
+import com.dumbbudget.core.common.money.InstallmentCalculator
 import com.dumbbudget.core.common.money.MoneyFormatter
 import com.dumbbudget.core.database.repository.AccountRepository
 import com.dumbbudget.core.database.repository.CategoryRepository
 import com.dumbbudget.core.database.repository.CreditCardRepository
+import com.dumbbudget.core.database.repository.InstallmentPlanRepository
 import com.dumbbudget.core.database.repository.TransactionRepository
 import com.dumbbudget.core.database.repository.UserPreferencesRepository
 import com.dumbbudget.core.model.Account
 import com.dumbbudget.core.model.AccountType
 import com.dumbbudget.core.model.Category
 import com.dumbbudget.core.model.CategoryType
+import com.dumbbudget.core.model.InstallmentPlan
 import com.dumbbudget.core.model.Transaction
 import com.dumbbudget.core.model.TransactionType
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -28,7 +31,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Instant
+import java.time.YearMonth
 import java.util.UUID
 import javax.inject.Inject
 
@@ -36,6 +42,7 @@ import javax.inject.Inject
 @HiltViewModel
 class TransactionsViewModel @Inject constructor(
     private val transactionRepository: TransactionRepository,
+    private val installmentPlanRepository: InstallmentPlanRepository,
     private val accountRepository: AccountRepository,
     private val creditCardRepository: CreditCardRepository,
     private val categoryRepository: CategoryRepository,
@@ -126,6 +133,7 @@ class TransactionsViewModel @Inject constructor(
                 type = type,
                 selectedCreditCardId = if (type == TransactionType.INCOME) null else it.selectedCreditCardId,
                 selectedCategoryId = null,
+                isDeferredInstallments = if (type != TransactionType.EXPENSE) false else it.isDeferredInstallments,
                 validationError = null,
             )
         }
@@ -146,13 +154,47 @@ class TransactionsViewModel @Inject constructor(
             it.copy(
                 selectedAccountId = accountId,
                 selectedCreditCardId = if (it.type == TransactionType.EXPENSE) null else it.selectedCreditCardId,
+                isDeferredInstallments = if (it.type == TransactionType.EXPENSE) false else it.isDeferredInstallments,
                 validationError = null,
             )
         }
     }
 
     fun onCreditCardSelected(creditCardId: String?) {
-        draft.update { it.copy(selectedCreditCardId = creditCardId, validationError = null) }
+        draft.update {
+            it.copy(
+                selectedCreditCardId = creditCardId,
+                isDeferredInstallments = if (creditCardId == null) false else it.isDeferredInstallments,
+                validationError = null,
+            )
+        }
+    }
+
+    fun onDeferredInstallmentsToggled(enabled: Boolean) {
+        draft.update {
+            it.copy(
+                isDeferredInstallments = enabled,
+                validationError = null,
+            )
+        }
+    }
+
+    fun onInstallmentMonthsSelected(months: Int) {
+        draft.update { it.copy(installmentMonths = months, validationError = null) }
+    }
+
+    fun onInstallmentsWithInterestToggled(withInterest: Boolean) {
+        draft.update {
+            it.copy(
+                installmentsWithInterest = withInterest,
+                installmentAnnualRateText = if (!withInterest) "" else it.installmentAnnualRateText,
+                validationError = null,
+            )
+        }
+    }
+
+    fun onInstallmentAnnualRateChanged(rateText: String) {
+        draft.update { it.copy(installmentAnnualRateText = rateText, validationError = null) }
     }
 
     fun onCategorySelected(categoryId: String) {
@@ -236,21 +278,78 @@ class TransactionsViewModel @Inject constructor(
             return
         }
 
+        val isInstallmentPurchase = currentDraft.type == TransactionType.EXPENSE &&
+            currentDraft.selectedCreditCardId != null &&
+            currentDraft.isDeferredInstallments
+
+        val annualRateBps = if (isInstallmentPurchase && currentDraft.installmentsWithInterest) {
+            val parsedBps = parsePercentToBps(currentDraft.installmentAnnualRateText)
+            if (parsedBps == null || parsedBps <= 0) {
+                draft.update {
+                    it.copy(validationError = "Ingresa una tasa anual válida mayor a 0% para diferir con intereses")
+                }
+                return
+            }
+            parsedBps
+        } else {
+            0
+        }
+
         viewModelScope.launch {
             draft.update { it.copy(isSaving = true, validationError = null) }
             try {
-                transactionRepository.recordTransaction(
-                    Transaction(
-                        id = UUID.randomUUID().toString(),
+                val txId = UUID.randomUUID().toString()
+                val rawNote = currentDraft.note.trim()
+                if (isInstallmentPurchase) {
+                    val cardId = requireNotNull(currentDraft.selectedCreditCardId)
+                    val schedule = InstallmentCalculator.calculate(
+                        principalCents = amountCents,
+                        totalMonths = currentDraft.installmentMonths,
+                        annualInterestRateBps = annualRateBps,
+                    )
+                    val fallbackDesc = currentState.categoriesById[categoryId]?.name ?: "Compra a meses"
+                    val baseDesc = rawNote.ifBlank { fallbackDesc }
+                    val modeTag = if (annualRateBps == 0) "MSI" else "MCI"
+                    val transaction = Transaction(
+                        id = txId,
                         accountId = accountId,
                         categoryId = categoryId,
-                        amountCents = amountCents,
-                        type = currentDraft.type,
-                        note = currentDraft.note.trim(),
+                        amountCents = schedule.totalPayableCents,
+                        type = TransactionType.EXPENSE,
+                        note = "$baseDesc (${schedule.totalMonths} $modeTag)",
                         occurredAt = Instant.now(),
-                        creditCardId = currentDraft.selectedCreditCardId,
-                    ),
-                )
+                        creditCardId = cardId,
+                    )
+                    val plan = InstallmentPlan(
+                        id = UUID.randomUUID().toString(),
+                        creditCardId = cardId,
+                        transactionId = txId,
+                        description = baseDesc,
+                        principalCents = schedule.principalCents,
+                        totalPayableCents = schedule.totalPayableCents,
+                        firstInstallmentCents = schedule.firstInstallmentCents,
+                        monthlyInstallmentCents = schedule.monthlyInstallmentCents,
+                        totalMonths = schedule.totalMonths,
+                        paidMonths = 0,
+                        annualInterestRateBps = annualRateBps,
+                        startYearMonth = YearMonth.now().toString(),
+                        isActive = true,
+                    )
+                    installmentPlanRepository.recordInstallmentPurchase(transaction, plan)
+                } else {
+                    transactionRepository.recordTransaction(
+                        Transaction(
+                            id = txId,
+                            accountId = accountId,
+                            categoryId = categoryId,
+                            amountCents = amountCents,
+                            type = currentDraft.type,
+                            note = rawNote,
+                            occurredAt = Instant.now(),
+                            creditCardId = currentDraft.selectedCreditCardId,
+                        ),
+                    )
+                }
                 resetDraft()
                 onSaved()
             } catch (e: Exception) {
@@ -262,6 +361,14 @@ class TransactionsViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    private fun parsePercentToBps(input: String): Int? {
+        val cleaned = input.trim().replace(",", ".")
+        if (cleaned.isEmpty()) return null
+        val pct = cleaned.toBigDecimalOrNull() ?: return null
+        if (pct < BigDecimal.ZERO || pct > BigDecimal("250")) return null
+        return pct.multiply(BigDecimal(100)).setScale(0, RoundingMode.HALF_UP).toInt()
     }
 
     fun deleteTransaction(transactionId: String) {

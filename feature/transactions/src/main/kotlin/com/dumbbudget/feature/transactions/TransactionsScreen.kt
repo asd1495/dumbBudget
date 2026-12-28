@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -37,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -182,18 +185,34 @@ private fun TransactionListCard(
         .atZone(ZoneId.systemDefault())
         .format(DATE_FORMATTER)
 
-    val (prefix, amountColor) = when (transaction.type) {
-        TransactionType.INCOME -> "+" to MaterialTheme.colorScheme.tertiary
-        TransactionType.EXPENSE -> "-" to MaterialTheme.colorScheme.error
-        TransactionType.TRANSFER -> "" to MaterialTheme.colorScheme.primary
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isCardPayment = transaction.type == TransactionType.TRANSFER && transaction.creditCardId != null
+    val (prefix, indicatorColor) = when {
+        transaction.type == TransactionType.INCOME ->
+            "+" to if (isDark) Color(0xFF66BB6A) else Color(0xFF1B7A43)
+        transaction.type == TransactionType.EXPENSE ->
+            "-" to if (isDark) Color(0xFFEF5350) else Color(0xFFD32F2F)
+        isCardPayment ->
+            "" to if (isDark) Color(0xFF64B5F6) else Color(0xFF1565C0)
+        else ->
+            "" to if (isDark) Color(0xFF90A4AE) else Color(0xFF546E7A)
     }
 
     ElevatedCard(modifier = modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(indicatorColor),
+            )
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -203,7 +222,11 @@ private fun TransactionListCard(
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(
-                    text = listOfNotNull(category?.name, account?.name, dateLabel).joinToString(" · "),
+                    text = listOfNotNull(
+                        if (isCardPayment) "Pago TDC" else category?.name,
+                        account?.name,
+                        dateLabel,
+                    ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -211,7 +234,7 @@ private fun TransactionListCard(
             Text(
                 text = "$prefix${MoneyFormatter.formatCents(transaction.amountCents, currencyCode)}",
                 style = MaterialTheme.typography.titleSmall,
-                color = amountColor,
+                color = indicatorColor,
             )
             IconButton(onClick = onDeleteClick) {
                 Icon(

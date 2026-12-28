@@ -3,6 +3,8 @@ package com.dumbbudget.core.database.mapper
 import com.dumbbudget.core.database.entity.AccountEntity
 import com.dumbbudget.core.database.entity.CategoryEntity
 import com.dumbbudget.core.database.entity.CreditCardEntity
+import com.dumbbudget.core.database.entity.InstallmentPlanEntity
+import com.dumbbudget.core.database.entity.RecurringPaymentEntity
 import com.dumbbudget.core.database.entity.TransactionEntity
 import com.dumbbudget.core.database.entity.UserPreferencesEntity
 import com.dumbbudget.core.model.Account
@@ -10,6 +12,8 @@ import com.dumbbudget.core.model.AccountType
 import com.dumbbudget.core.model.Category
 import com.dumbbudget.core.model.CategoryType
 import com.dumbbudget.core.model.CreditCard
+import com.dumbbudget.core.model.InstallmentPlan
+import com.dumbbudget.core.model.RecurringPayment
 import com.dumbbudget.core.model.Transaction
 import com.dumbbudget.core.model.TransactionType
 import com.dumbbudget.core.model.UserPreferences
@@ -107,4 +111,60 @@ fun UserPreferences.toEntity(): UserPreferencesEntity = UserPreferencesEntity(
     amoledPureBlackEnabled = amoledPureBlackEnabled,
     defaultCurrencyCode = defaultCurrencyCode,
     isLocalSlmInstalled = isLocalSlmInstalled,
+)
+
+fun RecurringPaymentEntity.toDomain(): RecurringPayment = RecurringPayment(
+    id = id,
+    name = name,
+    amountCents = amountCents,
+    categoryId = categoryId,
+    accountId = accountId,
+    creditCardId = creditCardId,
+    billingDay = billingDay,
+    lastProcessedYearMonth = lastProcessedYearMonth,
+    isActive = isActive,
+)
+
+fun RecurringPayment.toEntity(): RecurringPaymentEntity = RecurringPaymentEntity(
+    id = id,
+    name = name,
+    amountCents = amountCents,
+    categoryId = categoryId,
+    accountId = accountId,
+    creditCardId = creditCardId,
+    billingDay = billingDay,
+    lastProcessedYearMonth = lastProcessedYearMonth,
+    isActive = isActive,
+)
+
+fun InstallmentPlanEntity.toDomain(): InstallmentPlan = InstallmentPlan(
+    id = id,
+    creditCardId = creditCardId,
+    transactionId = transactionId,
+    description = description,
+    principalCents = principalCents,
+    totalPayableCents = totalPayableCents,
+    firstInstallmentCents = firstInstallmentCents,
+    monthlyInstallmentCents = monthlyInstallmentCents,
+    totalMonths = totalMonths,
+    paidMonths = paidMonths,
+    annualInterestRateBps = annualInterestRateBps,
+    startYearMonth = startYearMonth,
+    isActive = isActive,
+)
+
+fun InstallmentPlan.toEntity(): InstallmentPlanEntity = InstallmentPlanEntity(
+    id = id,
+    creditCardId = creditCardId,
+    transactionId = transactionId,
+    description = description,
+    principalCents = principalCents,
+    totalPayableCents = totalPayableCents,
+    firstInstallmentCents = firstInstallmentCents,
+    monthlyInstallmentCents = monthlyInstallmentCents,
+    totalMonths = totalMonths,
+    paidMonths = paidMonths,
+    annualInterestRateBps = annualInterestRateBps,
+    startYearMonth = startYearMonth,
+    isActive = isActive,
 )

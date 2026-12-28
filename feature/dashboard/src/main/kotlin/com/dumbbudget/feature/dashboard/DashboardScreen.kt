@@ -47,6 +47,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -290,18 +292,32 @@ private fun RecentTransactionItem(
         .toLocalDate()
         .format(TRANSACTION_DATE_FORMATTER)
 
-    val (prefix, amountColor) = when (transaction.type) {
-        TransactionType.INCOME -> "+" to MaterialTheme.colorScheme.tertiary
-        TransactionType.EXPENSE -> "-" to MaterialTheme.colorScheme.error
-        TransactionType.TRANSFER -> "" to MaterialTheme.colorScheme.primary
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isCardPayment = transaction.type == TransactionType.TRANSFER && transaction.creditCardId != null
+    val (prefix, indicatorColor) = when {
+        transaction.type == TransactionType.INCOME ->
+            "+" to if (isDark) Color(0xFF66BB6A) else Color(0xFF1B7A43)
+        transaction.type == TransactionType.EXPENSE ->
+            "-" to if (isDark) Color(0xFFEF5350) else Color(0xFFD32F2F)
+        isCardPayment ->
+            "" to if (isDark) Color(0xFF64B5F6) else Color(0xFF1565C0)
+        else ->
+            "" to if (isDark) Color(0xFF90A4AE) else Color(0xFF546E7A)
     }
 
     ElevatedCard(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(indicatorColor),
+            )
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -311,7 +327,10 @@ private fun RecentTransactionItem(
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(
-                    text = listOfNotNull(category?.name, dateLabel).joinToString(" · "),
+                    text = listOfNotNull(
+                        if (isCardPayment) "Pago TDC" else category?.name,
+                        dateLabel,
+                    ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -319,7 +338,7 @@ private fun RecentTransactionItem(
             Text(
                 text = "$prefix${MoneyFormatter.formatCents(transaction.amountCents, currencyCode)}",
                 style = MaterialTheme.typography.titleSmall,
-                color = amountColor,
+                color = indicatorColor,
             )
         }
     }

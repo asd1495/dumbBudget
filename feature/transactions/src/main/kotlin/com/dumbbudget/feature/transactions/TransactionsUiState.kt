@@ -13,6 +13,10 @@ data class QuickCaptureDraft(
     val selectedAccountId: String? = null,
     val selectedCreditCardId: String? = null,
     val selectedCategoryId: String? = null,
+    val isDeferredInstallments: Boolean = false,
+    val installmentMonths: Int = 6,
+    val installmentsWithInterest: Boolean = false,
+    val installmentAnnualRateText: String = "",
     val isSaving: Boolean = false,
     val validationError: String? = null,
 )

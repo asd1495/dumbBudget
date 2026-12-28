@@ -22,7 +22,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
@@ -30,15 +32,19 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,6 +60,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dumbbudget.core.common.date.BillingCycleDates
 import com.dumbbudget.core.common.money.MoneyFormatter
 import com.dumbbudget.core.model.CreditCard
+import com.dumbbudget.core.model.InstallmentPlan
+import com.dumbbudget.core.model.RecurringPayment
+import java.time.YearMonth
 
 @Composable
 fun CardsRoute(
@@ -64,6 +73,8 @@ fun CardsRoute(
     var showEditorSheet by rememberSaveable { mutableStateOf(false) }
     var editingCard by remember { mutableStateOf<CreditCard?>(null) }
     var showSimulatorSheet by rememberSaveable { mutableStateOf(false) }
+    var showRecurringSheet by rememberSaveable { mutableStateOf(false) }
+    var editingRecurring by remember { mutableStateOf<RecurringPayment?>(null) }
 
     CardsScreen(
         uiState = uiState,
@@ -77,6 +88,18 @@ fun CardsRoute(
         },
         onArchiveCardClick = viewModel::archiveCard,
         onOpenSimulatorClick = { showSimulatorSheet = true },
+        onAddRecurringClick = {
+            editingRecurring = null
+            showRecurringSheet = true
+        },
+        onEditRecurringClick = { payment ->
+            editingRecurring = payment
+            showRecurringSheet = true
+        },
+        onApplyRecurringNowClick = viewModel::applyRecurringPaymentNow,
+        onArchiveRecurringClick = viewModel::archiveRecurringPayment,
+        onMarkInstallmentPaidClick = viewModel::markInstallmentMonthPaid,
+        onArchiveInstallmentClick = viewModel::archiveInstallmentPlan,
         modifier = modifier,
     )
 
@@ -125,8 +148,37 @@ fun CardsRoute(
             },
         )
     }
+
+    if (showRecurringSheet) {
+        RecurringPaymentEditorBottomSheet(
+            editingPayment = editingRecurring,
+            cards = successState.cards,
+            accounts = successState.accounts,
+            categories = successState.categories,
+            currencyCode = successState.currencyCode,
+            onDismiss = {
+                showRecurringSheet = false
+                editingRecurring = null
+            },
+            onSave = { id, name, amountCents, categoryId, accountId, cardId, billingDay, applyNow ->
+                viewModel.saveRecurringPayment(
+                    existingId = id,
+                    name = name,
+                    amountCents = amountCents,
+                    categoryId = categoryId,
+                    accountId = accountId,
+                    creditCardId = cardId,
+                    billingDay = billingDay,
+                    applyThisMonthNow = applyNow,
+                )
+                showRecurringSheet = false
+                editingRecurring = null
+            },
+        )
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CardsScreen(
     uiState: CardsUiState,
@@ -134,6 +186,12 @@ fun CardsScreen(
     onEditCardClick: (CreditCard) -> Unit,
     onArchiveCardClick: (String) -> Unit,
     onOpenSimulatorClick: () -> Unit,
+    onAddRecurringClick: () -> Unit,
+    onEditRecurringClick: (RecurringPayment) -> Unit,
+    onApplyRecurringNowClick: (String) -> Unit,
+    onArchiveRecurringClick: (String) -> Unit,
+    onMarkInstallmentPaidClick: (String) -> Unit,
+    onArchiveInstallmentClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     when (uiState) {
@@ -154,117 +212,498 @@ fun CardsScreen(
         }
 
         is CardsUiState.Success -> {
-            LazyColumn(
-                modifier = modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (uiState.cards.isEmpty()) {
-                    item(key = "cards_empty") {
-                        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.padding(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
+            var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
+            val tabs = listOf(
+                "Tarjetas",
+                "Recurrentes (${uiState.recurringPayments.size})",
+                "A meses (${uiState.installmentPlans.size})",
+            )
+
+            Column(modifier = modifier.fillMaxSize()) {
+                PrimaryTabRow(selectedTabIndex = selectedTabIndex) {
+                    tabs.forEachIndexed { index, title ->
+                        Tab(
+                            selected = selectedTabIndex == index,
+                            onClick = { selectedTabIndex = index },
+                            text = { Text(title, maxLines = 1) },
+                        )
+                    }
+                }
+
+                when (selectedTabIndex) {
+                    0 -> CardsTabContent(
+                        uiState = uiState,
+                        onAddCardClick = onAddCardClick,
+                        onEditCardClick = onEditCardClick,
+                        onArchiveCardClick = onArchiveCardClick,
+                        onOpenSimulatorClick = onOpenSimulatorClick,
+                    )
+
+                    1 -> RecurringPaymentsTabContent(
+                        uiState = uiState,
+                        onAddRecurringClick = onAddRecurringClick,
+                        onEditRecurringClick = onEditRecurringClick,
+                        onApplyNowClick = onApplyRecurringNowClick,
+                        onArchiveClick = onArchiveRecurringClick,
+                    )
+
+                    2 -> InstallmentPlansTabContent(
+                        uiState = uiState,
+                        onMarkInstallmentPaidClick = onMarkInstallmentPaidClick,
+                        onArchiveInstallmentClick = onArchiveInstallmentClick,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CardsTabContent(
+    uiState: CardsUiState.Success,
+    onAddCardClick: () -> Unit,
+    onEditCardClick: (CreditCard) -> Unit,
+    onArchiveCardClick: (String) -> Unit,
+    onOpenSimulatorClick: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (uiState.cards.isEmpty()) {
+            item(key = "cards_empty") {
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "Sin tarjetas registradas",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            text = "Agrega tus tarjetas de crédito para controlar fechas de corte, límite de pago, pagos recurrentes domiciliados y compras a meses.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(onClick = onAddCardClick) {
+                            Icon(Icons.Default.CreditCard, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Agregar primera tarjeta")
+                        }
+                    }
+                }
+            }
+        } else {
+            item(key = "cards_overview") {
+                val overallRatio = if (uiState.totalLimitCents <= 0L) {
+                    0f
+                } else {
+                    (uiState.totalDebtCents.toDouble() / uiState.totalLimitCents.toDouble())
+                        .toFloat()
+                        .coerceIn(0f, 1f)
+                }
+                val monthlyCommitmentsCents = uiState.monthlyRecurringTotalCents + uiState.monthlyInstallmentsTotalCents
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Deuda total en tarjetas",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = MoneyFormatter.formatCents(uiState.totalDebtCents, uiState.currencyCode),
+                            style = MaterialTheme.typography.headlineSmall,
+                        )
+                        Text(
+                            text = "Total a pagar sin intereses: " +
+                                MoneyFormatter.formatCents(uiState.totalStatementCents, uiState.currencyCode),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        if (monthlyCommitmentsCents > 0L) {
+                            Text(
+                                text = "Compromiso mensual (Recurrentes + Meses): " +
+                                    MoneyFormatter.formatCents(monthlyCommitmentsCents, uiState.currencyCode),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { overallRatio },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = if (overallRatio >= HIGH_UTILIZATION_THRESHOLD) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                        )
+                        Text(
+                            text = "Límite combinado: ${MoneyFormatter.formatCents(uiState.totalLimitCents, uiState.currencyCode)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            item(key = "cards_actions") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    FilledTonalButton(
+                        onClick = onOpenSimulatorClick,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.Calculate, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Simular pago")
+                    }
+                    OutlinedButton(
+                        onClick = onAddCardClick,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Nueva tarjeta")
+                    }
+                }
+            }
+
+            items(
+                items = uiState.cards,
+                key = { it.id },
+            ) { card ->
+                val domiciledCount = uiState.recurringPayments.count { it.creditCardId == card.id }
+                val activePlansCount = uiState.installmentPlans.count { it.creditCardId == card.id }
+                CreditCardSummaryItem(
+                    card = card,
+                    currencyCode = uiState.currencyCode,
+                    domiciledCount = domiciledCount,
+                    activePlansCount = activePlansCount,
+                    onEditClick = { onEditCardClick(card) },
+                    onArchiveClick = { onArchiveCardClick(card.id) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecurringPaymentsTabContent(
+    uiState: CardsUiState.Success,
+    onAddRecurringClick: () -> Unit,
+    onEditRecurringClick: (RecurringPayment) -> Unit,
+    onApplyNowClick: (String) -> Unit,
+    onArchiveClick: (String) -> Unit,
+) {
+    val currentYmKey = YearMonth.now().toString()
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(key = "recurring_summary") {
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Pagos recurrentes mensuales",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = MoneyFormatter.formatCents(uiState.monthlyRecurringTotalCents, uiState.currencyCode),
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                    Text(
+                        text = "Suscripciones como Netflix, Spotify o Apple Music se registran automáticamente cada mes al llegar su día de cargo.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = onAddRecurringClick,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Nuevo pago recurrente")
+                    }
+                }
+            }
+        }
+
+        if (uiState.recurringPayments.isEmpty()) {
+            item(key = "recurring_empty") {
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "Aún no tienes suscripciones registradas",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            text = "Agrega tus pagos domiciliados y elige la tarjeta o cuenta desde la que se cobran cada mes.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        } else {
+            items(
+                items = uiState.recurringPayments,
+                key = { "rec_${it.id}" },
+            ) { payment ->
+                val isAppliedThisMonth = payment.lastProcessedYearMonth == currentYmKey
+                val sourceLabel = payment.creditCardId?.let { cardId ->
+                    uiState.cardsById[cardId]?.let { "TDC · ${it.name}" }
+                } ?: uiState.accountsById[payment.accountId]?.name ?: "Cuenta"
+                val categoryName = uiState.categoriesById[payment.categoryId]?.name
+                val daysUntilCharge = BillingCycleDates.daysUntil(payment.billingDay)
+
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Sin tarjetas registradas",
+                                    text = payment.name,
                                     style = MaterialTheme.typography.titleMedium,
                                 )
                                 Text(
-                                    text = "Agrega tus tarjetas de crédito para controlar fechas de corte, límite de pago y simular estrategias de pago sin intereses.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Button(onClick = onAddCardClick) {
-                                    Icon(Icons.Default.CreditCard, contentDescription = null)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Agregar primera tarjeta")
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    item(key = "cards_overview") {
-                        val overallRatio = if (uiState.totalLimitCents <= 0L) {
-                            0f
-                        } else {
-                            (uiState.totalDebtCents.toDouble() / uiState.totalLimitCents.toDouble())
-                                .toFloat()
-                                .coerceIn(0f, 1f)
-                        }
-                        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = "Deuda total en tarjetas",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = MoneyFormatter.formatCents(uiState.totalDebtCents, uiState.currencyCode),
-                                    style = MaterialTheme.typography.headlineSmall,
-                                )
-                                Text(
-                                    text = "Total a pagar sin intereses: " +
-                                        MoneyFormatter.formatCents(uiState.totalStatementCents, uiState.currencyCode),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                LinearProgressIndicator(
-                                    progress = { overallRatio },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = if (overallRatio >= HIGH_UTILIZATION_THRESHOLD) {
-                                        MaterialTheme.colorScheme.error
-                                    } else {
-                                        MaterialTheme.colorScheme.primary
-                                    },
-                                )
-                                Text(
-                                    text = "Límite combinado: ${MoneyFormatter.formatCents(uiState.totalLimitCents, uiState.currencyCode)}",
+                                    text = listOfNotNull(
+                                        sourceLabel,
+                                        categoryName,
+                                        "Día ${payment.billingDay}",
+                                    ).joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                            Text(
+                                text = MoneyFormatter.formatCents(payment.amountCents, uiState.currencyCode),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.error,
+                            )
                         }
-                    }
 
-                    item(key = "cards_actions") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            FilledTonalButton(
-                                onClick = onOpenSimulatorClick,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(Icons.Default.Calculate, contentDescription = null)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Simular pago")
+                            if (isAppliedThisMonth) {
+                                AssistChip(
+                                    onClick = {},
+                                    label = { Text("Aplicado este mes") },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.CheckCircle, contentDescription = null)
+                                    },
+                                    colors = AssistChipDefaults.assistChipColors(
+                                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                        labelColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        leadingIconContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    ),
+                                )
+                            } else {
+                                FilledTonalButton(onClick = { onApplyNowClick(payment.id) }) {
+                                    Icon(Icons.Default.Autorenew, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Aplicar hoy (cargo en $daysUntilCharge d)")
+                                }
                             }
-                            OutlinedButton(
-                                onClick = onAddCardClick,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Nueva tarjeta")
+
+                            Row {
+                                IconButton(onClick = { onEditRecurringClick(payment) }) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Editar pago recurrente")
+                                }
+                                IconButton(onClick = { onArchiveClick(payment.id) }) {
+                                    Icon(
+                                        Icons.Default.DeleteOutline,
+                                        contentDescription = "Archivar pago recurrente",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
 
-                    items(
-                        items = uiState.cards,
-                        key = { it.id },
-                    ) { card ->
-                        CreditCardSummaryItem(
-                            card = card,
-                            currencyCode = uiState.currencyCode,
-                            onEditClick = { onEditCardClick(card) },
-                            onArchiveClick = { onArchiveCardClick(card.id) },
+@Composable
+private fun InstallmentPlansTabContent(
+    uiState: CardsUiState.Success,
+    onMarkInstallmentPaidClick: (String) -> Unit,
+    onArchiveInstallmentClick: (String) -> Unit,
+) {
+    val totalRemainingCents = uiState.installmentPlans.sumOf { it.remainingBalanceCents }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(key = "installments_summary") {
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "Mensualidades activas (MSI / MCI)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "${MoneyFormatter.formatCents(uiState.monthlyInstallmentsTotalCents, uiState.currencyCode)} / mes",
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                    Text(
+                        text = "Saldo pendiente en planes: " +
+                            MoneyFormatter.formatCents(totalRemainingCents, uiState.currencyCode),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        if (uiState.installmentPlans.isEmpty()) {
+            item(key = "installments_empty") {
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "Sin compras diferidas a meses",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            text = "Al registrar un gasto con tarjeta de crédito desde el botón +, activa \"Diferir a meses (MSI / MCI)\" para llevar el control exacto de tus mensualidades aquí.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+            }
+        } else {
+            items(
+                items = uiState.installmentPlans,
+                key = { "plan_${it.id}" },
+            ) { plan ->
+                InstallmentPlanCard(
+                    plan = plan,
+                    cardName = uiState.cardsById[plan.creditCardId]?.name ?: "Tarjeta",
+                    currencyCode = uiState.currencyCode,
+                    onMarkMonthPaidClick = { onMarkInstallmentPaidClick(plan.id) },
+                    onArchiveClick = { onArchiveInstallmentClick(plan.id) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InstallmentPlanCard(
+    plan: InstallmentPlan,
+    cardName: String,
+    currencyCode: String,
+    onMarkMonthPaidClick: () -> Unit,
+    onArchiveClick: () -> Unit,
+) {
+    val badgeText = if (plan.isInterestFree) {
+        "${plan.totalMonths} MSI"
+    } else {
+        "${plan.totalMonths} MCI · ${MoneyFormatter.formatInterestRateBps(plan.annualInterestRateBps)}"
+    }
+
+    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = plan.description,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = "TDC · $cardName · Inicio ${plan.startYearMonth}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                AssistChip(
+                    onClick = {},
+                    label = { Text(badgeText) },
+                )
+            }
+
+            LinearProgressIndicator(
+                progress = { plan.progressRatio },
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Mensualidad: ${MoneyFormatter.formatCents(plan.monthlyInstallmentCents, currencyCode)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = "${plan.paidMonths} / ${plan.totalMonths} meses",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+
+            Text(
+                text = "Restante: ${MoneyFormatter.formatCents(plan.remainingBalanceCents, currencyCode)} · " +
+                    "Total financiado: ${MoneyFormatter.formatCents(plan.totalPayableCents, currencyCode)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilledTonalButton(onClick = onMarkMonthPaidClick) {
+                    Text("Registrar cuota (+1)")
+                }
+                IconButton(onClick = onArchiveClick) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = "Archivar plan a meses",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -275,6 +714,8 @@ fun CardsScreen(
 private fun CreditCardSummaryItem(
     card: CreditCard,
     currencyCode: String,
+    domiciledCount: Int,
+    activePlansCount: Int,
     onEditClick: () -> Unit,
     onArchiveClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -346,6 +787,17 @@ private fun CreditCardSummaryItem(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (domiciledCount > 0 || activePlansCount > 0) {
+                val badges = buildList {
+                    if (domiciledCount > 0) add("$domiciledCount recurrente(s)")
+                    if (activePlansCount > 0) add("$activePlansCount plan(es) a meses")
+                }
+                Text(
+                    text = badges.joinToString(" · "),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AssistChip(

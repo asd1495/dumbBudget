@@ -3,19 +3,27 @@ package com.dumbbudget.core.database
 import com.dumbbudget.core.database.dao.AccountDao
 import com.dumbbudget.core.database.dao.CategoryDao
 import com.dumbbudget.core.database.dao.CreditCardDao
+import com.dumbbudget.core.database.dao.InstallmentPlanDao
+import com.dumbbudget.core.database.dao.RecurringPaymentDao
 import com.dumbbudget.core.database.dao.TransactionDao
 import com.dumbbudget.core.database.dao.UserPreferencesDao
 import com.dumbbudget.core.database.entity.AccountEntity
 import com.dumbbudget.core.database.entity.CategoryEntity
 import com.dumbbudget.core.database.entity.CreditCardEntity
+import com.dumbbudget.core.database.entity.InstallmentPlanEntity
+import com.dumbbudget.core.database.entity.RecurringPaymentEntity
 import com.dumbbudget.core.database.entity.TransactionEntity
 import com.dumbbudget.core.database.entity.UserPreferencesEntity
 import com.dumbbudget.core.database.repository.DatabaseTransactionRunner
 import com.dumbbudget.core.database.repository.OfflineCategoryRepository
+import com.dumbbudget.core.database.repository.OfflineInstallmentPlanRepository
+import com.dumbbudget.core.database.repository.OfflineRecurringPaymentRepository
 import com.dumbbudget.core.database.repository.OfflineTransactionRepository
 import com.dumbbudget.core.database.repository.OfflineUserPreferencesRepository
 import com.dumbbudget.core.database.seed.DefaultCategoriesSeed
 import com.dumbbudget.core.model.CategoryType
+import com.dumbbudget.core.model.InstallmentPlan
+import com.dumbbudget.core.model.RecurringPayment
 import com.dumbbudget.core.model.Transaction
 import com.dumbbudget.core.model.TransactionType
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +36,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
+import java.time.LocalDate
 
 class OfflineRepositoriesTest {
 
@@ -177,6 +186,147 @@ class OfflineRepositoriesTest {
         val repo = OfflineUserPreferencesRepository(FakeUserPreferencesDao())
         repo.setDefaultCurrencyCode("US")
     }
+
+    @Test
+    fun `recurringPaymentRepository posts due monthly charges idempotently to card and account`() = runTest {
+        val accountDao = FakeAccountDao(
+            initial = listOf(
+                AccountEntity(
+                    id = "acc-1",
+                    name = "Débito",
+                    type = "CHECKING",
+                    balanceCents = 200_000L,
+                ),
+            ),
+        )
+        val cardDao = FakeCreditCardDao(
+            initial = listOf(
+                CreditCardEntity(
+                    id = "card-1",
+                    name = "Nu",
+                    creditLimitCents = 500_000L,
+                    currentBalanceCents = 10_000L,
+                    statementBalanceCents = 10_000L,
+                    minimumPaymentCents = 1_000L,
+                    cutoffDay = 15,
+                    paymentDueDay = 5,
+                    annualInterestRateBps = 5500,
+                ),
+            ),
+        )
+        val txDao = FakeTransactionDao()
+        val recurringDao = FakeRecurringPaymentDao()
+        val runner = object : DatabaseTransactionRunner {
+            override suspend fun <R> runInTransaction(block: suspend () -> R): R = block()
+        }
+        val repo = OfflineRecurringPaymentRepository(
+            recurringPaymentDao = recurringDao,
+            transactionDao = txDao,
+            accountDao = accountDao,
+            creditCardDao = cardDao,
+            transactionRunner = runner,
+        )
+
+        repo.upsert(
+            RecurringPayment(
+                id = "rec-netflix",
+                name = "Netflix",
+                amountCents = 21_900L,
+                categoryId = "00000000-0000-4000-8000-000000000009",
+                accountId = "acc-1",
+                creditCardId = "card-1",
+                billingDay = 10,
+            ),
+        )
+        repo.upsert(
+            RecurringPayment(
+                id = "rec-spotify",
+                name = "Spotify",
+                amountCents = 12_900L,
+                categoryId = "00000000-0000-4000-8000-000000000009",
+                accountId = "acc-1",
+                creditCardId = null,
+                billingDay = 25,
+            ),
+        )
+
+        // On day 15, only Netflix (day 10) is due
+        val postedFirstRun = repo.processDuePaymentsForMonth(LocalDate.of(2026, 4, 15))
+        assertEquals(1, postedFirstRun)
+        assertEquals(31_900L, cardDao.getById("card-1")!!.currentBalanceCents)
+        assertEquals(200_000L, accountDao.getById("acc-1")!!.balanceCents)
+
+        // Re-running on day 18 must be idempotent (Netflix already processed for 2026-04)
+        assertEquals(0, repo.processDuePaymentsForMonth(LocalDate.of(2026, 4, 18)))
+
+        // Manual apply for Spotify posts it immediately to account and rejects a duplicate in same month
+        assertTrue(repo.applyPaymentNowForMonth("rec-spotify", LocalDate.of(2026, 4, 18)))
+        assertEquals(187_100L, accountDao.getById("acc-1")!!.balanceCents)
+        assertFalse(repo.applyPaymentNowForMonth("rec-spotify", LocalDate.of(2026, 4, 25)))
+        assertEquals(2, txDao.observeAll().first().size)
+    }
+
+    @Test
+    fun `installmentPlanRepository records financed purchase and auto-archives when fully paid`() = runTest {
+        val cardDao = FakeCreditCardDao(
+            initial = listOf(
+                CreditCardEntity(
+                    id = "card-1",
+                    name = "Oro",
+                    creditLimitCents = 2_000_000L,
+                    currentBalanceCents = 50_000L,
+                    statementBalanceCents = 50_000L,
+                    minimumPaymentCents = 5_000L,
+                    cutoffDay = 15,
+                    paymentDueDay = 5,
+                    annualInterestRateBps = 5500,
+                ),
+            ),
+        )
+        val txDao = FakeTransactionDao()
+        val planDao = FakeInstallmentPlanDao()
+        val runner = object : DatabaseTransactionRunner {
+            override suspend fun <R> runInTransaction(block: suspend () -> R): R = block()
+        }
+        val repo = OfflineInstallmentPlanRepository(planDao, txDao, cardDao, runner)
+
+        val tx = Transaction(
+            id = "tx-msi",
+            accountId = "acc-1",
+            categoryId = "00000000-0000-4000-8000-000000000007",
+            amountCents = 300_000L,
+            type = TransactionType.EXPENSE,
+            note = "Audífonos (3 MSI)",
+            occurredAt = Instant.ofEpochMilli(1_760_000_000_000L),
+            creditCardId = "card-1",
+        )
+        val plan = InstallmentPlan(
+            id = "plan-msi",
+            creditCardId = "card-1",
+            transactionId = "tx-msi",
+            description = "Audífonos",
+            principalCents = 300_000L,
+            totalPayableCents = 300_000L,
+            firstInstallmentCents = 100_000L,
+            monthlyInstallmentCents = 100_000L,
+            totalMonths = 3,
+            paidMonths = 0,
+            annualInterestRateBps = 0,
+            startYearMonth = "2026-04",
+        )
+
+        repo.recordInstallmentPurchase(tx, plan)
+        assertEquals(350_000L, cardDao.getById("card-1")!!.currentBalanceCents)
+        assertEquals(1, repo.observeActive().first().size)
+
+        repo.recordInstallmentPaid("plan-msi")
+        repo.recordInstallmentPaid("plan-msi")
+        assertEquals(2, repo.observeActive().first().single().paidMonths)
+
+        // Third installment completes the plan and archives it automatically
+        repo.recordInstallmentPaid("plan-msi")
+        assertTrue(repo.observeActive().first().isEmpty())
+    }
 }
 
 private class FakeAccountDao(initial: List<AccountEntity>) : AccountDao {
@@ -297,5 +447,52 @@ private class FakeUserPreferencesDao : UserPreferencesDao {
 
     override suspend fun upsert(preferences: UserPreferencesEntity) {
         state.value = preferences
+    }
+}
+
+private class FakeRecurringPaymentDao : RecurringPaymentDao {
+    private val state = MutableStateFlow<Map<String, RecurringPaymentEntity>>(emptyMap())
+
+    override fun observeActive(): Flow<List<RecurringPaymentEntity>> =
+        state.map { map -> map.values.filter { it.isActive }.sortedBy { it.billingDay } }
+
+    override suspend fun getAllActive(): List<RecurringPaymentEntity> =
+        state.value.values.filter { it.isActive }
+
+    override suspend fun getById(id: String): RecurringPaymentEntity? = state.value[id]
+
+    override suspend fun upsert(payment: RecurringPaymentEntity) {
+        state.value = state.value + (payment.id to payment)
+    }
+
+    override suspend fun markProcessed(id: String, yearMonth: String) {
+        val current = state.value[id] ?: return
+        state.value = state.value + (id to current.copy(lastProcessedYearMonth = yearMonth))
+    }
+
+    override suspend fun archive(id: String) {
+        val current = state.value[id] ?: return
+        state.value = state.value + (id to current.copy(isActive = false))
+    }
+}
+
+private class FakeInstallmentPlanDao : InstallmentPlanDao {
+    private val state = MutableStateFlow<Map<String, InstallmentPlanEntity>>(emptyMap())
+
+    override fun observeActive(): Flow<List<InstallmentPlanEntity>> =
+        state.map { map -> map.values.filter { it.isActive } }
+
+    override fun observeActiveForCard(creditCardId: String): Flow<List<InstallmentPlanEntity>> =
+        state.map { map -> map.values.filter { it.isActive && it.creditCardId == creditCardId } }
+
+    override suspend fun getById(id: String): InstallmentPlanEntity? = state.value[id]
+
+    override suspend fun upsert(plan: InstallmentPlanEntity) {
+        state.value = state.value + (plan.id to plan)
+    }
+
+    override suspend fun archive(id: String) {
+        val current = state.value[id] ?: return
+        state.value = state.value + (id to current.copy(isActive = false))
     }
 }

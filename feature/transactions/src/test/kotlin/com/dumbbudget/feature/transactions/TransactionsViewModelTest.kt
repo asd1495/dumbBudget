@@ -5,6 +5,7 @@ import com.dumbbudget.core.ai.TransactionClassifier
 import com.dumbbudget.core.database.repository.AccountRepository
 import com.dumbbudget.core.database.repository.CategoryRepository
 import com.dumbbudget.core.database.repository.CreditCardRepository
+import com.dumbbudget.core.database.repository.InstallmentPlanRepository
 import com.dumbbudget.core.database.repository.TransactionRepository
 import com.dumbbudget.core.database.repository.UserPreferencesRepository
 import com.dumbbudget.core.model.Account
@@ -12,6 +13,7 @@ import com.dumbbudget.core.model.AccountType
 import com.dumbbudget.core.model.Category
 import com.dumbbudget.core.model.CategoryType
 import com.dumbbudget.core.model.CreditCard
+import com.dumbbudget.core.model.InstallmentPlan
 import com.dumbbudget.core.model.Transaction
 import com.dumbbudget.core.model.TransactionType
 import com.dumbbudget.core.model.UserPreferences
@@ -197,15 +199,85 @@ class TransactionsViewModelTest {
         collectJob.cancel()
     }
 
+    @Test
+    fun `saveQuickTransaction with MSI deferral stores installment plan atomically`() = runTest(testDispatcher) {
+        val account = Account("acc-1", "Efectivo", AccountType.CASH, 50_000L)
+        val card = CreditCard(
+            id = "card-1",
+            name = "Nu",
+            creditLimitCents = 2_000_000L,
+            currentBalanceCents = 0L,
+            statementBalanceCents = 0L,
+            minimumPaymentCents = 0L,
+            cutoffDay = 15,
+            paymentDueDay = 5,
+            annualInterestRateBps = 5500,
+        )
+        val category = Category("cat-1", "Compras", CategoryType.EXPENSE, "shopping_bag", true)
+        val planRepo = FakeInstallmentPlanRepository()
+        val viewModel = createViewModel(
+            accounts = listOf(account),
+            cards = listOf(card),
+            categories = listOf(category),
+            installmentPlanRepo = planRepo,
+        )
+
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        viewModel.onAmountChanged("6000")
+        viewModel.onNoteChanged("Monitor")
+        viewModel.onCreditCardSelected("card-1")
+        viewModel.onDeferredInstallmentsToggled(true)
+        viewModel.onInstallmentMonthsSelected(6)
+        advanceUntilIdle()
+        viewModel.saveQuickTransaction()
+        advanceUntilIdle()
+
+        assertEquals(1, planRepo.recordedPlans.size)
+        val plan = planRepo.recordedPlans.single()
+        assertEquals(600_000L, plan.principalCents)
+        assertEquals(100_000L, plan.monthlyInstallmentCents)
+        assertEquals(6, plan.totalMonths)
+        assertTrue(plan.isInterestFree)
+        assertEquals("Monitor (6 MSI)", planRepo.recordedTransactions.single().note)
+
+        // Also verify MCI (con intereses) calculates totalPayable > principal
+        viewModel.onAmountChanged("12000")
+        viewModel.onNoteChanged("Bicicleta")
+        viewModel.onCreditCardSelected("card-1")
+        viewModel.onDeferredInstallmentsToggled(true)
+        viewModel.onInstallmentMonthsSelected(12)
+        viewModel.onInstallmentsWithInterestToggled(true)
+        viewModel.onInstallmentAnnualRateChanged("24")
+        advanceUntilIdle()
+        viewModel.saveQuickTransaction()
+        advanceUntilIdle()
+
+        assertEquals(2, planRepo.recordedPlans.size)
+        val mciPlan = planRepo.recordedPlans.last()
+        assertEquals(1_200_000L, mciPlan.principalCents)
+        assertTrue(mciPlan.totalPayableCents > mciPlan.principalCents)
+        assertEquals(2400, mciPlan.annualInterestRateBps)
+        assertEquals("Bicicleta (12 MCI)", planRepo.recordedTransactions.last().note)
+
+        collectJob.cancel()
+    }
+
     private fun createViewModel(
         accounts: List<Account> = emptyList(),
+        cards: List<CreditCard> = emptyList(),
         categories: List<Category> = emptyList(),
         txRepo: FakeTxRepository = FakeTxRepository(),
+        installmentPlanRepo: FakeInstallmentPlanRepository = FakeInstallmentPlanRepository(),
         classifier: TransactionClassifier = FakeClassifier { null },
     ): TransactionsViewModel = TransactionsViewModel(
         transactionRepository = txRepo,
+        installmentPlanRepository = installmentPlanRepo,
         accountRepository = FakeTxAccountRepository(accounts),
-        creditCardRepository = FakeTxCreditCardRepository(),
+        creditCardRepository = FakeTxCreditCardRepository(cards),
         categoryRepository = FakeTxCategoryRepository(categories),
         userPreferencesRepository = FakeTxPreferencesRepository(),
         transactionClassifier = classifier,
@@ -256,11 +328,33 @@ private class FakeTxAccountRepository(initial: List<Account>) : AccountRepositor
     override suspend fun archive(id: String) = Unit
 }
 
-private class FakeTxCreditCardRepository : CreditCardRepository {
-    override fun observeActiveCards(): Flow<List<CreditCard>> = MutableStateFlow(emptyList())
-    override suspend fun getById(id: String): CreditCard? = null
+private class FakeTxCreditCardRepository(
+    initial: List<CreditCard> = emptyList(),
+) : CreditCardRepository {
+    private val state = MutableStateFlow(initial)
+    override fun observeActiveCards(): Flow<List<CreditCard>> = state
+    override suspend fun getById(id: String): CreditCard? = state.value.firstOrNull { it.id == id }
     override suspend fun upsert(card: CreditCard) = Unit
     override suspend fun archive(id: String) = Unit
+}
+
+private class FakeInstallmentPlanRepository : InstallmentPlanRepository {
+    val recordedPlans = mutableListOf<InstallmentPlan>()
+    val recordedTransactions = mutableListOf<Transaction>()
+    private val state = MutableStateFlow<List<InstallmentPlan>>(emptyList())
+
+    override fun observeActive(): Flow<List<InstallmentPlan>> = state
+    override fun observeActiveForCard(creditCardId: String): Flow<List<InstallmentPlan>> =
+        state.map { list -> list.filter { it.creditCardId == creditCardId } }
+
+    override suspend fun recordInstallmentPurchase(transaction: Transaction, plan: InstallmentPlan) {
+        recordedTransactions.add(transaction)
+        recordedPlans.add(plan)
+        state.value = recordedPlans.toList()
+    }
+
+    override suspend fun recordInstallmentPaid(planId: String) = Unit
+    override suspend fun archive(planId: String) = Unit
 }
 
 private class FakeTxCategoryRepository(initial: List<Category>) : CategoryRepository {

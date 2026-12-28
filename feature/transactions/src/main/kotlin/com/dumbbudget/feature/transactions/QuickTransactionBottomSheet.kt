@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CreditCard
@@ -40,6 +41,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -59,18 +61,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dumbbudget.core.common.money.InstallmentCalculator
 import com.dumbbudget.core.common.money.MoneyFormatter
 import com.dumbbudget.core.model.Account
 import com.dumbbudget.core.model.Category
 import com.dumbbudget.core.model.CategoryType
 import com.dumbbudget.core.model.CreditCard
 import com.dumbbudget.core.model.TransactionType
+import java.math.BigDecimal
+import java.math.RoundingMode
 
 private enum class ActiveQuickPicker {
     NONE,
     ACCOUNT,
     TRANSFER_CARD,
     CATEGORY,
+    INSTALLMENT_MONTHS,
 }
 
 /**
@@ -106,6 +112,10 @@ fun QuickTransactionSheetHost(
         onAccountSelected = viewModel::onAccountSelected,
         onCreditCardSelected = viewModel::onCreditCardSelected,
         onCategorySelected = viewModel::onCategorySelected,
+        onDeferredInstallmentsToggled = viewModel::onDeferredInstallmentsToggled,
+        onInstallmentMonthsSelected = viewModel::onInstallmentMonthsSelected,
+        onInstallmentsWithInterestToggled = viewModel::onInstallmentsWithInterestToggled,
+        onInstallmentAnnualRateChanged = viewModel::onInstallmentAnnualRateChanged,
         onSuggestedCategoryApplied = viewModel::applySuggestedCategory,
         onCreateDefaultAccount = viewModel::createDefaultCashAccount,
         onSaveClick = {
@@ -125,6 +135,10 @@ fun QuickTransactionBottomSheet(
     onAccountSelected: (String) -> Unit,
     onCreditCardSelected: (String?) -> Unit,
     onCategorySelected: (String) -> Unit,
+    onDeferredInstallmentsToggled: (Boolean) -> Unit,
+    onInstallmentMonthsSelected: (Int) -> Unit,
+    onInstallmentsWithInterestToggled: (Boolean) -> Unit,
+    onInstallmentAnnualRateChanged: (String) -> Unit,
     onSuggestedCategoryApplied: (Category) -> Unit,
     onCreateDefaultAccount: () -> Unit,
     onSaveClick: () -> Unit,
@@ -244,12 +258,12 @@ fun QuickTransactionBottomSheet(
                 }
                 val isExpenseWithCard = draft.type == TransactionType.EXPENSE && selectedCard != null
                 val accountValueText = if (isExpenseWithCard) {
-                    "TDC · ${selectedCard!!.name}"
+                    "TDC · ${selectedCard.name}"
                 } else {
                     selectedAccount?.name ?: "Seleccionar cuenta"
                 }
                 val accountSubtitle = if (isExpenseWithCard) {
-                    "Saldo actual: ${MoneyFormatter.formatCents(selectedCard!!.currentBalanceCents, state.currencyCode)}"
+                    "Saldo actual: ${MoneyFormatter.formatCents(selectedCard.currentBalanceCents, state.currencyCode)}"
                 } else {
                     selectedAccount?.let {
                         "Disponible: ${MoneyFormatter.formatCents(it.balanceCents, it.currencyCode)}"
@@ -262,6 +276,18 @@ fun QuickTransactionBottomSheet(
                     subtitle = accountSubtitle,
                     leadingIcon = if (isExpenseWithCard) Icons.Default.CreditCard else Icons.Default.AccountBalanceWallet,
                     onClick = { activePicker = ActiveQuickPicker.ACCOUNT },
+                )
+            }
+
+            // Credit-card installment deferral (MSI / MCI) when spending on a TDC
+            if (draft.type == TransactionType.EXPENSE && selectedCard != null) {
+                InstallmentDeferralSection(
+                    draft = draft,
+                    currencyCode = state.currencyCode,
+                    onToggleDeferred = onDeferredInstallmentsToggled,
+                    onOpenMonthsPicker = { activePicker = ActiveQuickPicker.INSTALLMENT_MONTHS },
+                    onToggleWithInterest = onInstallmentsWithInterestToggled,
+                    onAnnualRateChanged = onInstallmentAnnualRateChanged,
                 )
             }
 
@@ -353,6 +379,191 @@ fun QuickTransactionBottomSheet(
                 },
                 onDismiss = { activePicker = ActiveQuickPicker.NONE },
             )
+        }
+
+        ActiveQuickPicker.INSTALLMENT_MONTHS -> {
+            InstallmentMonthsPickerModal(
+                selectedMonths = draft.installmentMonths,
+                onMonthsPicked = { months ->
+                    onInstallmentMonthsSelected(months)
+                    activePicker = ActiveQuickPicker.NONE
+                },
+                onDismiss = { activePicker = ActiveQuickPicker.NONE },
+            )
+        }
+    }
+}
+
+@Composable
+private fun InstallmentDeferralSection(
+    draft: QuickCaptureDraft,
+    currencyCode: String,
+    onToggleDeferred: (Boolean) -> Unit,
+    onOpenMonthsPicker: () -> Unit,
+    onToggleWithInterest: (Boolean) -> Unit,
+    onAnnualRateChanged: (String) -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Diferir a meses (MSI / MCI)",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = "Divide esta compra en mensualidades fijas",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = draft.isDeferredInstallments,
+                    onCheckedChange = onToggleDeferred,
+                )
+            }
+
+            if (draft.isDeferredInstallments) {
+                ModalDropdownField(
+                    label = "Plazo",
+                    value = "${draft.installmentMonths} meses",
+                    subtitle = null,
+                    leadingIcon = Icons.Default.CalendarMonth,
+                    onClick = onOpenMonthsPicker,
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = !draft.installmentsWithInterest,
+                        onClick = { onToggleWithInterest(false) },
+                        label = { Text("Sin intereses (MSI)") },
+                    )
+                    FilterChip(
+                        selected = draft.installmentsWithInterest,
+                        onClick = { onToggleWithInterest(true) },
+                        label = { Text("Con intereses (MCI)") },
+                    )
+                }
+
+                if (draft.installmentsWithInterest) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Tasa de interés anual",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedTextField(
+                            value = draft.installmentAnnualRateText,
+                            onValueChange = onAnnualRateChanged,
+                            placeholder = { Text("0.00") },
+                            suffix = { Text("%") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
+                val parsedPrincipal = MoneyFormatter.parseAmountToCents(draft.amountText)
+                val parsedRateBps = if (draft.installmentsWithInterest) {
+                    draft.installmentAnnualRateText
+                        .trim()
+                        .replace(",", ".")
+                        .toBigDecimalOrNull()
+                        ?.takeIf { it > BigDecimal.ZERO && it <= BigDecimal("250") }
+                        ?.multiply(BigDecimal(100))
+                        ?.setScale(0, RoundingMode.HALF_UP)
+                        ?.toInt()
+                } else {
+                    0
+                }
+
+                if (parsedPrincipal != null && parsedRateBps != null) {
+                    val preview = InstallmentCalculator.calculate(
+                        principalCents = parsedPrincipal,
+                        totalMonths = draft.installmentMonths,
+                        annualInterestRateBps = parsedRateBps,
+                    )
+                    val monthlyText = MoneyFormatter.formatCents(preview.monthlyInstallmentCents, currencyCode)
+                    val totalText = MoneyFormatter.formatCents(preview.totalPayableCents, currencyCode)
+                    val summary = if (preview.isInterestFree) {
+                        "${preview.totalMonths} mensualidades de $monthlyText (Sin intereses)"
+                    } else {
+                        "${preview.totalMonths} mensualidades de $monthlyText · Total: $totalText"
+                    }
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun InstallmentMonthsPickerModal(
+    selectedMonths: Int,
+    onMonthsPicked: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 24.dp),
+        ) {
+            Text(
+                text = "Seleccionar plazo",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp),
+            ) {
+                items(
+                    items = InstallmentCalculator.STANDARD_TERMS,
+                    key = { "term_$it" },
+                ) { months ->
+                    ListItem(
+                        headlineContent = { Text("$months meses") },
+                        trailingContent = {
+                            if (months == selectedMonths) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = "Seleccionado",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        },
+                        modifier = Modifier.clickable { onMonthsPicked(months) },
+                    )
+                }
+            }
         }
     }
 }
