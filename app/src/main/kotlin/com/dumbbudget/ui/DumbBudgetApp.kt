@@ -1,5 +1,7 @@
 package com.dumbbudget.ui
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -8,10 +10,13 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.windowsizeclass.WindowSizeClass
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,43 +53,41 @@ fun DumbBudgetApp(
 
     var isQuickCaptureOpen by rememberSaveable { mutableStateOf(false) }
     var activeTransactionsFilter by rememberSaveable { mutableStateOf<TransactionType?>(null) }
+
+    val useNavigationRail = windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
     val showQuickCaptureFab = activeTopLevel == TopLevelDestination.DASHBOARD ||
         activeTopLevel == TopLevelDestination.TRANSACTIONS
 
-    Scaffold(
-        modifier = modifier,
-        topBar = {
-            TopAppBar(
-                title = { Text(text = activeTopLevel.label) },
-            )
-        },
-        floatingActionButton = {
-            if (showQuickCaptureFab) {
-                FloatingActionButton(
-                    onClick = { isQuickCaptureOpen = true },
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Registrar movimiento",
-                    )
-                }
+    val navigateToTopLevel: (TopLevelDestination) -> Unit = { destination ->
+        navController.navigate(destination.route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
             }
-        },
-        bottomBar = {
-            NavigationBar {
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    Row(modifier = modifier.fillMaxSize()) {
+        if (useNavigationRail) {
+            NavigationRail(
+                header = {
+                    if (showQuickCaptureFab) {
+                        FloatingActionButton(
+                            onClick = { isQuickCaptureOpen = true },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Registrar movimiento",
+                            )
+                        }
+                    }
+                },
+            ) {
                 TopLevelDestination.entries.forEach { destination ->
-                    val selected = activeTopLevel == destination
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = {
-                            navController.navigate(destination.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                    NavigationRailItem(
+                        selected = activeTopLevel == destination,
+                        onClick = { navigateToTopLevel(destination) },
                         icon = {
                             Icon(
                                 imageVector = destination.icon,
@@ -95,29 +98,69 @@ fun DumbBudgetApp(
                     )
                 }
             }
-        },
-    ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = TopLevelDestination.DASHBOARD.route,
-            modifier = Modifier.padding(innerPadding),
-        ) {
-            composable(TopLevelDestination.DASHBOARD.route) {
-                DashboardRoute()
-            }
-            composable(TopLevelDestination.TRANSACTIONS.route) {
-                TransactionsRoute(
-                    onFilterChanged = { activeTransactionsFilter = it },
+        }
+
+        Scaffold(
+            modifier = Modifier.weight(1f),
+            topBar = {
+                TopAppBar(
+                    title = { Text(text = activeTopLevel.label) },
                 )
-            }
-            composable(TopLevelDestination.CARDS.route) {
-                CardsRoute()
-            }
-            composable(TopLevelDestination.ANALYTICS.route) {
-                AnalyticsRoute()
-            }
-            composable(TopLevelDestination.SETTINGS.route) {
-                SettingsRoute()
+            },
+            floatingActionButton = {
+                if (!useNavigationRail && showQuickCaptureFab) {
+                    FloatingActionButton(
+                        onClick = { isQuickCaptureOpen = true },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Registrar movimiento",
+                        )
+                    }
+                }
+            },
+            bottomBar = {
+                if (!useNavigationRail) {
+                    NavigationBar {
+                        TopLevelDestination.entries.forEach { destination ->
+                            NavigationBarItem(
+                                selected = activeTopLevel == destination,
+                                onClick = { navigateToTopLevel(destination) },
+                                icon = {
+                                    Icon(
+                                        imageVector = destination.icon,
+                                        contentDescription = destination.label,
+                                    )
+                                },
+                                label = { Text(text = destination.label) },
+                            )
+                        }
+                    }
+                }
+            },
+        ) { innerPadding ->
+            NavHost(
+                navController = navController,
+                startDestination = TopLevelDestination.DASHBOARD.route,
+                modifier = Modifier.padding(innerPadding),
+            ) {
+                composable(TopLevelDestination.DASHBOARD.route) {
+                    DashboardRoute()
+                }
+                composable(TopLevelDestination.TRANSACTIONS.route) {
+                    TransactionsRoute(
+                        onFilterChanged = { activeTransactionsFilter = it },
+                    )
+                }
+                composable(TopLevelDestination.CARDS.route) {
+                    CardsRoute()
+                }
+                composable(TopLevelDestination.ANALYTICS.route) {
+                    AnalyticsRoute()
+                }
+                composable(TopLevelDestination.SETTINGS.route) {
+                    SettingsRoute()
+                }
             }
         }
     }

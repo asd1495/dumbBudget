@@ -4,6 +4,8 @@ import com.dumbbudget.core.ai.CategorySuggestion
 import com.dumbbudget.core.ai.LocalSlmManager
 import com.dumbbudget.core.ai.LocalSlmModelInfo
 import com.dumbbudget.core.ai.TransactionClassifier
+import com.dumbbudget.core.database.backup.BackupSummary
+import com.dumbbudget.core.database.backup.EncryptedBackupManager
 import com.dumbbudget.core.database.repository.UserPreferencesRepository
 import com.dumbbudget.core.model.UserPreferences
 import kotlinx.coroutines.Dispatchers
@@ -21,11 +23,14 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.io.OutputStream
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
@@ -43,14 +48,16 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `toggling AMOLED, currency, and managing local AI updates state cleanly`() = runTest(testDispatcher) {
+    fun `toggling AMOLED, currency, AI, and encrypted backup updates state cleanly`() = runTest(testDispatcher) {
         val fakeRepo = FakeUserPreferencesRepository()
         val fakeSlmManager = FakeLocalSlmManager()
         val fakeClassifier = FakeSettingsClassifier()
+        val fakeBackupManager = FakeEncryptedBackupManager()
         val viewModel = SettingsViewModel(
             userPreferencesRepository = fakeRepo,
             localSlmManager = fakeSlmManager,
             transactionClassifier = fakeClassifier,
+            encryptedBackupManager = fakeBackupManager,
         )
 
         val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -74,6 +81,18 @@ class SettingsViewModelTest {
         viewModel.deleteLocalSlmModel()
         advanceUntilIdle()
         assertFalse(viewModel.uiState.value.isLocalSlmInstalled)
+
+        val exportPassphrase = "MiPassword123".toCharArray()
+        viewModel.exportEncryptedBackup(exportPassphrase, ByteArrayOutputStream())
+        advanceUntilIdle()
+        assertNotNull(viewModel.uiState.value.backupStatusMessage)
+        assertTrue(exportPassphrase.all { it == '\u0000' })
+
+        val importPassphrase = "MiPassword123".toCharArray()
+        viewModel.importEncryptedBackup(importPassphrase, ByteArrayInputStream(byteArrayOf(1, 2, 3)))
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.backupStatusMessage!!.contains("restaurado"))
+        assertTrue(importPassphrase.all { it == '\u0000' })
 
         collectJob.cancel()
     }
@@ -128,4 +147,20 @@ private class FakeSettingsClassifier : TransactionClassifier {
     }
 
     override fun close() = Unit
+}
+
+private class FakeEncryptedBackupManager : EncryptedBackupManager {
+    override suspend fun exportEncryptedBackup(
+        passphrase: CharArray,
+        outputStream: OutputStream,
+    ): Result<BackupSummary> = Result.success(
+        BackupSummary(accountsCount = 2, categoriesCount = 17, transactionsCount = 10, creditCardsCount = 1),
+    )
+
+    override suspend fun importEncryptedBackup(
+        passphrase: CharArray,
+        inputStream: InputStream,
+    ): Result<BackupSummary> = Result.success(
+        BackupSummary(accountsCount = 2, categoriesCount = 17, transactionsCount = 10, creditCardsCount = 1),
+    )
 }

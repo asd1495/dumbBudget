@@ -9,4 +9,6 @@ data class SettingsUiState(
     val installedSlmFileName: String? = null,
     val installedSlmSizeBytes: Long? = null,
     val aiStatusMessage: String? = null,
+    val isBackupBusy: Boolean = false,
+    val backupStatusMessage: String? = null,
 )

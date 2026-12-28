@@ -2,6 +2,8 @@ package com.dumbbudget.core.database.di
 
 import android.content.Context
 import com.dumbbudget.core.database.DumbBudgetDatabase
+import com.dumbbudget.core.database.backup.EncryptedBackupManager
+import com.dumbbudget.core.database.backup.OfflineEncryptedBackupManager
 import com.dumbbudget.core.database.dao.AccountDao
 import com.dumbbudget.core.database.dao.CategoryDao
 import com.dumbbudget.core.database.dao.CreditCardDao
@@ -75,6 +77,12 @@ abstract class DatabaseBindingsModule {
     abstract fun bindUserPreferencesRepository(
         impl: OfflineUserPreferencesRepository,
     ): UserPreferencesRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindEncryptedBackupManager(
+        impl: OfflineEncryptedBackupManager,
+    ): EncryptedBackupManager
 }
 
 @Module
