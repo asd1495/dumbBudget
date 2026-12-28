@@ -2,6 +2,8 @@ package com.dumbbudget.feature.cards
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.dumbbudget.core.ai.DebtStrategyNarrator
+import com.dumbbudget.core.ai.NarratedDebtRecommendation
 import com.dumbbudget.core.common.money.MoneyFormatter
 import com.dumbbudget.core.database.repository.CreditCardRepository
 import com.dumbbudget.core.database.repository.UserPreferencesRepository
@@ -24,17 +26,28 @@ class CardsViewModel @Inject constructor(
     private val creditCardRepository: CreditCardRepository,
     userPreferencesRepository: UserPreferencesRepository,
     private val calculateDebtStrategyUseCase: CalculateDebtStrategyUseCase,
+    private val debtStrategyNarrator: DebtStrategyNarrator,
 ) : ViewModel() {
 
     private val selectedStrategy = MutableStateFlow(DebtStrategyType.AVALANCHE)
     private val simulationBudgetText = MutableStateFlow("")
+    private val aiRecommendation = MutableStateFlow<NarratedDebtRecommendation?>(null)
+    private val isGeneratingAiRecommendation = MutableStateFlow(false)
+
+    private val aiState = combine(
+        aiRecommendation,
+        isGeneratingAiRecommendation,
+    ) { recommendation, generating ->
+        recommendation to generating
+    }
 
     val uiState: StateFlow<CardsUiState> = combine(
         creditCardRepository.observeActiveCards(),
         selectedStrategy,
         simulationBudgetText,
         userPreferencesRepository.observePreferences(),
-    ) { cards, strategy, budgetText, prefs ->
+        aiState,
+    ) { cards, strategy, budgetText, prefs, (recommendation, generating) ->
         val parsedBudgetCents = MoneyFormatter.parseAmountToCents(budgetText)
         val plan = parsedBudgetCents?.let { budget ->
             calculateDebtStrategyUseCase(
@@ -53,6 +66,8 @@ class CardsViewModel @Inject constructor(
             simulationBudgetText = budgetText,
             simulatedPlan = plan,
             isLocalSlmAvailable = prefs.isLocalSlmInstalled,
+            aiRecommendation = recommendation,
+            isGeneratingAiRecommendation = generating,
         ) as CardsUiState
     }
         .catch { emit(CardsUiState.Error(it)) }
@@ -105,13 +120,34 @@ class CardsViewModel @Inject constructor(
 
     fun onStrategySelected(strategy: DebtStrategyType) {
         selectedStrategy.value = strategy
+        aiRecommendation.value = null
     }
 
     fun onSimulationBudgetChanged(rawText: String) {
         simulationBudgetText.value = rawText
+        aiRecommendation.value = null
+    }
+
+    fun optimizeWithLocalAi() {
+        val current = uiState.value as? CardsUiState.Success ?: return
+        val plan = current.simulatedPlan ?: return
+        if (!current.isLocalSlmAvailable) return
+
+        viewModelScope.launch {
+            isGeneratingAiRecommendation.value = true
+            try {
+                aiRecommendation.value = debtStrategyNarrator.narrate(
+                    plan = plan,
+                    currencyCode = current.currencyCode,
+                )
+            } finally {
+                isGeneratingAiRecommendation.value = false
+            }
+        }
     }
 
     fun resetSimulation() {
         simulationBudgetText.value = ""
+        aiRecommendation.value = null
     }
 }

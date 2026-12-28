@@ -115,11 +115,11 @@ fun CardsRoute(
             simulatedPlan = successState.simulatedPlan,
             currencyCode = successState.currencyCode,
             isLocalSlmAvailable = successState.isLocalSlmAvailable,
+            aiRecommendation = successState.aiRecommendation,
+            isGeneratingAiRecommendation = successState.isGeneratingAiRecommendation,
             onBudgetChanged = viewModel::onSimulationBudgetChanged,
             onStrategySelected = viewModel::onStrategySelected,
-            onOptimizeWithLocalAiClick = {
-                // Phase 5 connects optional local SLM narration over the deterministic plan.
-            },
+            onOptimizeWithLocalAiClick = viewModel::optimizeWithLocalAi,
             onDismiss = {
                 showSimulatorSheet = false
             },

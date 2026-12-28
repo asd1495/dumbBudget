@@ -25,6 +25,7 @@ key.properties
 
 # Local ONNX / SLM model binaries (large local artifacts)
 *.onnx
+!core/ai/src/main/assets/models/expense_classifier.onnx
 *.onnx.data
 *.gguf
 *.bin

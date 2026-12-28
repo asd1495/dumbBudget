@@ -6,4 +6,7 @@ data class SettingsUiState(
     val isDatabaseEncrypted: Boolean = true,
     val isOfflineOnlyMode: Boolean = true,
     val isLocalSlmInstalled: Boolean = false,
+    val installedSlmFileName: String? = null,
+    val installedSlmSizeBytes: Long? = null,
+    val aiStatusMessage: String? = null,
 )

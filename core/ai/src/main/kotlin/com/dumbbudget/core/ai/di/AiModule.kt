@@ -1,5 +1,9 @@
 package com.dumbbudget.core.ai.di
 
+import com.dumbbudget.core.ai.AndroidLocalSlmManager
+import com.dumbbudget.core.ai.DebtStrategyNarrator
+import com.dumbbudget.core.ai.LocalDebtStrategyNarrator
+import com.dumbbudget.core.ai.LocalSlmManager
 import com.dumbbudget.core.ai.OnnxTransactionClassifier
 import com.dumbbudget.core.ai.TransactionClassifier
 import dagger.Binds
@@ -17,4 +21,16 @@ abstract class AiModule {
     abstract fun bindTransactionClassifier(
         impl: OnnxTransactionClassifier,
     ): TransactionClassifier
+
+    @Binds
+    @Singleton
+    abstract fun bindLocalSlmManager(
+        impl: AndroidLocalSlmManager,
+    ): LocalSlmManager
+
+    @Binds
+    @Singleton
+    abstract fun bindDebtStrategyNarrator(
+        impl: LocalDebtStrategyNarrator,
+    ): DebtStrategyNarrator
 }

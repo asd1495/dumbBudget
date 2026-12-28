@@ -278,7 +278,9 @@ class TransactionsViewModel @Inject constructor(
         val suggestion = transactionClassifier.classify(note)
         if (suggestion != null && suggestion.isHighConfidence) {
             val categories = categoryRepository.observeAll().first()
-            suggestedCategory.value = categories.getOrNull(suggestion.categoryIndex)
+            suggestedCategory.value = suggestion.categoryId?.let { id ->
+                categories.firstOrNull { it.id == id }
+            } ?: categories.getOrNull(suggestion.categoryIndex)
         } else {
             suggestedCategory.value = null
         }

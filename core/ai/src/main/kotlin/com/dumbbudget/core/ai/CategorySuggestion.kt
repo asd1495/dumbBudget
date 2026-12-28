@@ -7,6 +7,7 @@ package com.dumbbudget.core.ai
 data class CategorySuggestion(
     val categoryIndex: Int,
     val confidence: Float,
+    val categoryId: String? = CategoryIndexMapping.categoryIdForIndex(categoryIndex),
 ) {
     val isHighConfidence: Boolean
         get() = confidence > HIGH_CONFIDENCE_THRESHOLD

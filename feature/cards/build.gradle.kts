@@ -28,6 +28,7 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:common"))
     implementation(project(":core:database"))
+    implementation(project(":core:ai"))
 
     val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)

@@ -28,13 +28,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.dumbbudget.core.ai.NarratedDebtRecommendation
 import com.dumbbudget.core.common.money.MoneyFormatter
 import com.dumbbudget.core.model.CardPaymentAllocation
 import com.dumbbudget.core.model.DebtPaymentPlan
@@ -48,6 +54,8 @@ fun PaymentSimulatorBottomSheet(
     simulatedPlan: DebtPaymentPlan?,
     currencyCode: String,
     isLocalSlmAvailable: Boolean,
+    aiRecommendation: NarratedDebtRecommendation?,
+    isGeneratingAiRecommendation: Boolean,
     onBudgetChanged: (String) -> Unit,
     onStrategySelected: (DebtStrategyType) -> Unit,
     onOptimizeWithLocalAiClick: () -> Unit,
@@ -55,6 +63,7 @@ fun PaymentSimulatorBottomSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val budgetFocusRequester = remember { FocusRequester() }
+    var showVerifiedJson by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         budgetFocusRequester.requestFocus()
@@ -166,6 +175,7 @@ fun PaymentSimulatorBottomSheet(
                 if (isLocalSlmAvailable) {
                     FilledTonalButton(
                         onClick = onOptimizeWithLocalAiClick,
+                        enabled = !isGeneratingAiRecommendation,
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     ) {
                         Icon(
@@ -173,7 +183,54 @@ fun PaymentSimulatorBottomSheet(
                             contentDescription = null,
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Optimizar con IA local")
+                        Text(
+                            if (isGeneratingAiRecommendation) {
+                                "Analizando localmente..."
+                            } else {
+                                "Optimizar con IA local"
+                            },
+                        )
+                    }
+                }
+
+                aiRecommendation?.let { narrated ->
+                    ElevatedCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.elevatedCardColors(
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Explicación verificada (100% local)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            )
+                            Text(
+                                text = narrated.payload.resumen,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            )
+                            FilterChip(
+                                selected = showVerifiedJson,
+                                onClick = { showVerifiedJson = !showVerifiedJson },
+                                label = {
+                                    Text(if (showVerifiedJson) "Ocultar JSON verificado" else "Ver contrato JSON")
+                                },
+                            )
+                            if (showVerifiedJson) {
+                                Text(
+                                    text = narrated.verifiedJson,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                )
+                            }
+                        }
                     }
                 }
             }

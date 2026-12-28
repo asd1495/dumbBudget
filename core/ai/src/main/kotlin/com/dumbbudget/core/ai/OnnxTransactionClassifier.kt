@@ -11,14 +11,15 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.nio.FloatBuffer
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Local ONNX Runtime classifier.
+ * Local ONNX Runtime expense classifier (Level 1 AI).
  *
  * Safeguards enforced:
- * - Zero network usage; reads strictly from local app storage/assets.
+ * - Zero network usage; loads model strictly from local app storage or bundled assets.
  * - Executes exclusively on [defaultDispatcher] (never Dispatchers.Main).
  * - Disposes input tensors and [OrtSession.Result] immediately via `use { ... }`.
  * - Supports explicit RAM reclamation via [releaseSession] and [close].
@@ -34,14 +35,17 @@ class OnnxTransactionClassifier @Inject constructor(
     private var ortSession: OrtSession? = null
 
     override suspend fun classify(note: String): CategorySuggestion? = withContext(defaultDispatcher) {
-        val sanitized = note.trim()
-        if (sanitized.isEmpty()) return@withContext null
+        val featureVector = ExpenseTextTokenizer.vectorize(note)
+        if (!ExpenseTextTokenizer.hasKnownTokens(featureVector)) {
+            return@withContext null
+        }
 
         sessionMutex.withLock {
             val session = getOrCreateSession() ?: return@withLock null
             val env = ortEnv ?: return@withLock null
 
-            OnnxTensor.createTensor(env, arrayOf(sanitized)).use { inputTensor ->
+            val shape = longArrayOf(1L, featureVector.size.toLong())
+            OnnxTensor.createTensor(env, FloatBuffer.wrap(featureVector), shape).use { inputTensor ->
                 val inputName = session.inputNames.firstOrNull() ?: DEFAULT_INPUT_NAME
                 session.run(mapOf(inputName to inputTensor)).use { result ->
                     extractTopSuggestion(result)
@@ -76,7 +80,7 @@ class OnnxTransactionClassifier @Inject constructor(
     private fun extractTopSuggestion(result: OrtSession.Result): CategorySuggestion? {
         if (result.size() == 0) return null
         val probabilities = when (val value = result[0].value) {
-            is Array<*> -> (value.firstOrNull() as? FloatArray)
+            is Array<*> -> value.firstOrNull() as? FloatArray
             is FloatArray -> value
             else -> null
         } ?: return null
@@ -91,7 +95,11 @@ class OnnxTransactionClassifier @Inject constructor(
                 bestIndex = index
             }
         }
-        return CategorySuggestion(categoryIndex = bestIndex, confidence = bestScore)
+        return CategorySuggestion(
+            categoryIndex = bestIndex,
+            confidence = bestScore,
+            categoryId = CategoryIndexMapping.categoryIdForIndex(bestIndex),
+        )
     }
 
     override fun releaseSession() {

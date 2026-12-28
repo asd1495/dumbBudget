@@ -1,8 +1,12 @@
 package com.dumbbudget.feature.cards
 
+import com.dumbbudget.core.ai.DebtRecommendationJsonContract
+import com.dumbbudget.core.ai.DebtStrategyNarrator
+import com.dumbbudget.core.ai.NarratedDebtRecommendation
 import com.dumbbudget.core.database.repository.CreditCardRepository
 import com.dumbbudget.core.database.repository.UserPreferencesRepository
 import com.dumbbudget.core.model.CreditCard
+import com.dumbbudget.core.model.DebtPaymentPlan
 import com.dumbbudget.core.model.DebtStrategyType
 import com.dumbbudget.core.model.UserPreferences
 import com.dumbbudget.feature.cards.domain.CalculateDebtStrategyUseCase
@@ -51,6 +55,7 @@ class CardsViewModelTest {
             creditCardRepository = cardRepo,
             userPreferencesRepository = prefsRepo,
             calculateDebtStrategyUseCase = CalculateDebtStrategyUseCase(),
+            debtStrategyNarrator = FakeDebtStrategyNarrator(),
         )
 
         val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -148,6 +153,7 @@ class CardsViewModelTest {
             creditCardRepository = FakeCardsRepository(listOf(highApr, lowBal)),
             userPreferencesRepository = prefsRepo,
             calculateDebtStrategyUseCase = CalculateDebtStrategyUseCase(),
+            debtStrategyNarrator = FakeDebtStrategyNarrator(),
         )
 
         val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -176,13 +182,35 @@ class CardsViewModelTest {
         assertEquals(DebtStrategyType.SNOWBALL, snowballPlan!!.strategy)
         assertEquals("card-small", snowballPlan.allocations.first().cardId)
 
-        // Toggle local SLM installed -> button becomes visible
+        // Toggle local SLM installed -> button becomes visible and triggers local AI narration
         prefsRepo.setLocalSlmInstalled(true)
         advanceUntilIdle()
         assertTrue((viewModel.uiState.value as CardsUiState.Success).isLocalSlmAvailable)
 
+        viewModel.optimizeWithLocalAi()
+        advanceUntilIdle()
+        val withAi = viewModel.uiState.value as CardsUiState.Success
+        assertNotNull(withAi.aiRecommendation)
+        assertTrue(withAi.aiRecommendation!!.usedLocalSlm)
+
         collectJob.cancel()
     }
+}
+
+private class FakeDebtStrategyNarrator : DebtStrategyNarrator {
+    override suspend fun narrate(
+        plan: DebtPaymentPlan,
+        currencyCode: String,
+    ): NarratedDebtRecommendation {
+        val payload = DebtRecommendationJsonContract.fromDeterministicPlan(plan)
+        return NarratedDebtRecommendation(
+            payload = payload,
+            verifiedJson = DebtRecommendationJsonContract.serializePayload(payload),
+            usedLocalSlm = true,
+        )
+    }
+
+    override fun buildAnonymizedPrompt(plan: DebtPaymentPlan): String = plan.summary
 }
 
 private class FakeCardsRepository(initial: List<CreditCard> = emptyList()) : CreditCardRepository {
