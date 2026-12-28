@@ -162,6 +162,41 @@ class TransactionsViewModelTest {
         collectJob.cancel()
     }
 
+    @Test
+    fun `prepareQuickCapture preselects active filter type and matching category`() = runTest(testDispatcher) {
+        val expenseCat = Category("cat-exp", "Alimentos", CategoryType.EXPENSE, "restaurant", true)
+        val incomeCat = Category("cat-inc", "Salario", CategoryType.INCOME, "payments", true)
+        val transferCat = Category("cat-trf", "Transferencia", CategoryType.TRANSFER, "swap_horiz", true)
+        val viewModel = createViewModel(
+            categories = listOf(expenseCat, incomeCat, transferCat),
+        )
+
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        viewModel.prepareQuickCapture(TransactionType.INCOME)
+        advanceUntilIdle()
+        val incomeState = viewModel.uiState.value as TransactionsUiState.Success
+        assertEquals(TransactionType.INCOME, incomeState.draft.type)
+        assertEquals(incomeCat.id, incomeState.draft.selectedCategoryId)
+
+        viewModel.prepareQuickCapture(TransactionType.TRANSFER)
+        advanceUntilIdle()
+        val transferState = viewModel.uiState.value as TransactionsUiState.Success
+        assertEquals(TransactionType.TRANSFER, transferState.draft.type)
+        assertEquals(transferCat.id, transferState.draft.selectedCategoryId)
+
+        viewModel.prepareQuickCapture(null)
+        advanceUntilIdle()
+        val defaultState = viewModel.uiState.value as TransactionsUiState.Success
+        assertEquals(TransactionType.EXPENSE, defaultState.draft.type)
+        assertEquals(expenseCat.id, defaultState.draft.selectedCategoryId)
+
+        collectJob.cancel()
+    }
+
     private fun createViewModel(
         accounts: List<Account> = emptyList(),
         categories: List<Category> = emptyList(),

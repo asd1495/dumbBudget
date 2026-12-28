@@ -24,6 +24,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.dumbbudget.core.model.TransactionType
 import com.dumbbudget.feature.analytics.AnalyticsRoute
 import com.dumbbudget.feature.cards.CardsRoute
 import com.dumbbudget.feature.dashboard.DashboardRoute
@@ -46,6 +47,7 @@ fun DumbBudgetApp(
     } ?: TopLevelDestination.DASHBOARD
 
     var isQuickCaptureOpen by rememberSaveable { mutableStateOf(false) }
+    var activeTransactionsFilter by rememberSaveable { mutableStateOf<TransactionType?>(null) }
     val showQuickCaptureFab = activeTopLevel == TopLevelDestination.DASHBOARD ||
         activeTopLevel == TopLevelDestination.TRANSACTIONS
 
@@ -104,7 +106,9 @@ fun DumbBudgetApp(
                 DashboardRoute()
             }
             composable(TopLevelDestination.TRANSACTIONS.route) {
-                TransactionsRoute()
+                TransactionsRoute(
+                    onFilterChanged = { activeTransactionsFilter = it },
+                )
             }
             composable(TopLevelDestination.CARDS.route) {
                 CardsRoute()
@@ -120,6 +124,11 @@ fun DumbBudgetApp(
 
     QuickTransactionSheetHost(
         isOpen = isQuickCaptureOpen,
+        preferredType = if (activeTopLevel == TopLevelDestination.TRANSACTIONS) {
+            activeTransactionsFilter
+        } else {
+            null
+        },
         onDismiss = { isQuickCaptureOpen = false },
     )
 }

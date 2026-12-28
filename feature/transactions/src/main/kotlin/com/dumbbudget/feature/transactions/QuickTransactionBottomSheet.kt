@@ -26,6 +26,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -42,9 +43,16 @@ import com.dumbbudget.core.model.TransactionType
 @Composable
 fun QuickTransactionSheetHost(
     isOpen: Boolean,
+    preferredType: TransactionType? = null,
     onDismiss: () -> Unit,
     viewModel: TransactionsViewModel = hiltViewModel(),
 ) {
+    LaunchedEffect(isOpen, preferredType) {
+        if (isOpen) {
+            viewModel.prepareQuickCapture(preferredType)
+        }
+    }
+
     if (!isOpen) return
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()

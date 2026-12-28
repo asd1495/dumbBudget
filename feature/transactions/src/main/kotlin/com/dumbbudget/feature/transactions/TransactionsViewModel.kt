@@ -180,6 +180,13 @@ class TransactionsViewModel @Inject constructor(
         suggestedCategory.value = null
     }
 
+    fun prepareQuickCapture(preferredType: TransactionType? = null) {
+        val resolvedType = preferredType ?: activeFilter.value ?: TransactionType.EXPENSE
+        draft.value = QuickCaptureDraft(type = resolvedType)
+        noteForClassification.value = ""
+        suggestedCategory.value = null
+    }
+
     fun createDefaultCashAccount() {
         viewModelScope.launch {
             val prefs = userPreferencesRepository.observePreferences().first()

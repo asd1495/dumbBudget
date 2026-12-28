@@ -53,12 +53,16 @@ private val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd 
 @Composable
 fun TransactionsRoute(
     modifier: Modifier = Modifier,
+    onFilterChanged: (TransactionType?) -> Unit = {},
     viewModel: TransactionsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     TransactionsScreen(
         uiState = uiState,
-        onFilterSelected = viewModel::onFilterSelected,
+        onFilterSelected = { filter ->
+            viewModel.onFilterSelected(filter)
+            onFilterChanged(filter)
+        },
         onCategorySelected = viewModel::applySuggestedCategory,
         onDeleteTransaction = viewModel::deleteTransaction,
         modifier = modifier,
