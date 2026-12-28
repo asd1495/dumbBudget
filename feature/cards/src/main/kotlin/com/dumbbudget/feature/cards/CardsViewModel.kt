@@ -47,6 +47,7 @@ class CardsViewModel @Inject constructor(
             cards = cards,
             currencyCode = prefs.defaultCurrencyCode,
             totalDebtCents = cards.sumOf { it.currentBalanceCents },
+            totalStatementCents = cards.sumOf { it.statementBalanceCents },
             totalLimitCents = cards.sumOf { it.creditLimitCents },
             selectedStrategy = strategy,
             simulationBudgetText = budgetText,

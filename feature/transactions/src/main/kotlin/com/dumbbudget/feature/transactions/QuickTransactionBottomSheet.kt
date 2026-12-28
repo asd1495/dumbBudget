@@ -194,7 +194,7 @@ fun QuickTransactionBottomSheet(
                 }
             } else {
                 Text(
-                    text = "Cuenta",
+                    text = if (draft.type == TransactionType.TRANSFER) "Cuenta origen" else "Cuenta",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -212,10 +212,33 @@ fun QuickTransactionBottomSheet(
                         )
                     }
 
-                    if (draft.type != TransactionType.INCOME && state.creditCards.isNotEmpty()) {
+                    if (draft.type == TransactionType.EXPENSE && state.creditCards.isNotEmpty()) {
                         items(
                             items = state.creditCards,
                             key = { "card_${it.id}" },
+                        ) { card ->
+                            val selected = draft.selectedCreditCardId == card.id
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    onCreditCardSelected(if (selected) null else card.id)
+                                },
+                                label = { Text("TDC · ${card.name}") },
+                            )
+                        }
+                    }
+                }
+
+                if (draft.type == TransactionType.TRANSFER && state.creditCards.isNotEmpty()) {
+                    Text(
+                        text = "Tarjeta a pagar (opcional)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(
+                            items = state.creditCards,
+                            key = { "pay_card_${it.id}" },
                         ) { card ->
                             val selected = draft.selectedCreditCardId == card.id
                             FilterChip(

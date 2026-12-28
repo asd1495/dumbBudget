@@ -111,7 +111,7 @@ class OfflineRepositoriesTest {
         assertEquals(85_000L, accountDao.getById("acc-1")!!.balanceCents)
         assertEquals(65_000L, cardDao.getById("card-1")!!.currentBalanceCents)
 
-        // 3. Transfer to pay credit card decreases both cash account and card balance
+        // 3. Transfer to pay credit card decreases cash account, current balance, statement balance, and minimum payment
         val cardPayment = Transaction(
             id = "tx-pay",
             accountId = "acc-1",
@@ -124,7 +124,10 @@ class OfflineRepositoriesTest {
         )
         repo.recordTransaction(cardPayment)
         assertEquals(55_000L, accountDao.getById("acc-1")!!.balanceCents)
-        assertEquals(35_000L, cardDao.getById("card-1")!!.currentBalanceCents)
+        val paidCard = cardDao.getById("card-1")!!
+        assertEquals(35_000L, paidCard.currentBalanceCents)
+        assertEquals(10_000L, paidCard.statementBalanceCents)
+        assertEquals(0L, paidCard.minimumPaymentCents)
 
         // 4. Updating cashExpense from 15_000 to 20_000 adjusts delta (-5_000) cleanly
         repo.recordTransaction(cashExpense.copy(amountCents = 20_000L))
@@ -215,6 +218,26 @@ private class FakeCreditCardDao(initial: List<CreditCardEntity>) : CreditCardDao
         val current = state.value[id] ?: return
         val next = (current.currentBalanceCents + deltaCents).coerceAtLeast(0L)
         state.value = state.value + (id to current.copy(currentBalanceCents = next))
+    }
+
+    override suspend fun adjustBalances(
+        id: String,
+        currentDeltaCents: Long,
+        statementDeltaCents: Long,
+        minimumDeltaCents: Long,
+    ) {
+        val current = state.value[id] ?: return
+        val nextCurrent = (current.currentBalanceCents + currentDeltaCents).coerceAtLeast(0L)
+        val nextStatement = (current.statementBalanceCents + statementDeltaCents).coerceAtLeast(0L)
+        val nextMinimum = (current.minimumPaymentCents + minimumDeltaCents)
+            .coerceIn(0L, nextStatement)
+        state.value = state.value + (
+            id to current.copy(
+                currentBalanceCents = nextCurrent,
+                statementBalanceCents = nextStatement,
+                minimumPaymentCents = nextMinimum,
+            )
+            )
     }
 
     override suspend fun archive(id: String) {

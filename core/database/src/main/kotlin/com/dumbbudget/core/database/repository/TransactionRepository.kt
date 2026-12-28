@@ -76,7 +76,12 @@ class OfflineTransactionRepository @Inject constructor(
             TransactionType.TRANSFER -> {
                 accountDao.adjustBalance(transaction.accountId, -amount)
                 if (cardId != null) {
-                    creditCardDao.adjustCurrentBalance(cardId, -amount)
+                    creditCardDao.adjustBalances(
+                        id = cardId,
+                        currentDeltaCents = -amount,
+                        statementDeltaCents = -amount,
+                        minimumDeltaCents = -amount,
+                    )
                 }
             }
         }

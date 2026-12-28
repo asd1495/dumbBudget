@@ -226,6 +226,16 @@ class TransactionsViewModel @Inject constructor(
             return
         }
 
+        if (
+            currentDraft.type == TransactionType.TRANSFER &&
+            categoryId == CARD_PAYMENT_CATEGORY_ID &&
+            currentState.creditCards.isNotEmpty() &&
+            currentDraft.selectedCreditCardId == null
+        ) {
+            draft.update { it.copy(validationError = "Selecciona la tarjeta de crédito a pagar") }
+            return
+        }
+
         viewModelScope.launch {
             draft.update { it.copy(isSaving = true, validationError = null) }
             try {
@@ -281,6 +291,7 @@ class TransactionsViewModel @Inject constructor(
 
     private companion object {
         const val CLASSIFIER_DEBOUNCE_MS = 250L
+        const val CARD_PAYMENT_CATEGORY_ID = "00000000-0000-4000-8000-000000000201"
     }
 }
 

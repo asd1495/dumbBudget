@@ -206,6 +206,12 @@ fun CardsScreen(
                                     text = MoneyFormatter.formatCents(uiState.totalDebtCents, uiState.currencyCode),
                                     style = MaterialTheme.typography.headlineSmall,
                                 )
+                                Text(
+                                    text = "Total a pagar sin intereses: " +
+                                        MoneyFormatter.formatCents(uiState.totalStatementCents, uiState.currencyCode),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
                                 LinearProgressIndicator(
                                     progress = { overallRatio },
                                     modifier = Modifier.fillMaxWidth(),

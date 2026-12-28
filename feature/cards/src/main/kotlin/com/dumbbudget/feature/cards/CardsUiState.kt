@@ -11,6 +11,7 @@ sealed interface CardsUiState {
         val cards: List<CreditCard>,
         val currencyCode: String = "MXN",
         val totalDebtCents: Long = 0L,
+        val totalStatementCents: Long = 0L,
         val totalLimitCents: Long = 0L,
         val selectedStrategy: DebtStrategyType = DebtStrategyType.AVALANCHE,
         val simulationBudgetText: String = "",

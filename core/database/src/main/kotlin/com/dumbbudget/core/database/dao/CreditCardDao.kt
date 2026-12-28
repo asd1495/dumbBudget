@@ -20,6 +20,22 @@ interface CreditCardDao {
     @Query("UPDATE credit_cards SET currentBalanceCents = MAX(0, currentBalanceCents + :deltaCents) WHERE id = :id")
     suspend fun adjustCurrentBalance(id: String, deltaCents: Long)
 
+    @Query(
+        """
+        UPDATE credit_cards
+        SET currentBalanceCents = MAX(0, currentBalanceCents + :currentDeltaCents),
+            statementBalanceCents = MAX(0, statementBalanceCents + :statementDeltaCents),
+            minimumPaymentCents = MAX(0, MIN(MAX(0, statementBalanceCents + :statementDeltaCents), minimumPaymentCents + :minimumDeltaCents))
+        WHERE id = :id
+        """,
+    )
+    suspend fun adjustBalances(
+        id: String,
+        currentDeltaCents: Long,
+        statementDeltaCents: Long,
+        minimumDeltaCents: Long,
+    )
+
     @Query("UPDATE credit_cards SET isActive = 0 WHERE id = :id")
     suspend fun archive(id: String)
 }
