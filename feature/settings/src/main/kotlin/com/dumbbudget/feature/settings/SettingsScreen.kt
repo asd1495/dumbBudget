@@ -16,6 +16,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
@@ -29,9 +31,11 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,8 +51,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dumbbudget.core.ai.SlmCatalogModel
+import com.dumbbudget.core.ai.SlmDownloadState
 import com.dumbbudget.core.database.backup.EncryptedBackupCrypto
 import java.time.LocalDate
+import java.util.Locale
 
 private val SUPPORTED_CURRENCIES = listOf("MXN", "USD", "EUR")
 
@@ -98,6 +105,8 @@ fun SettingsRoute(
         onToggleAmoledPureBlack = viewModel::setAmoledPureBlack,
         onCurrencySelected = viewModel::setDefaultCurrencyCode,
         onReleaseClassifierRam = viewModel::releaseClassifierMemory,
+        onDownloadCatalogModel = viewModel::downloadCatalogSlmModel,
+        onCancelSlmDownload = viewModel::cancelSlmDownload,
         onImportLocalSlmClick = { modelPickerLauncher.launch(arrayOf("*/*")) },
         onDeleteLocalSlmClick = viewModel::deleteLocalSlmModel,
         onExportBackupClick = {
@@ -151,12 +160,16 @@ fun SettingsScreen(
     onToggleAmoledPureBlack: (Boolean) -> Unit,
     onCurrencySelected: (String) -> Unit,
     onReleaseClassifierRam: () -> Unit,
+    onDownloadCatalogModel: (SlmCatalogModel) -> Unit,
+    onCancelSlmDownload: () -> Unit,
     onImportLocalSlmClick: () -> Unit,
     onDeleteLocalSlmClick: () -> Unit,
     onExportBackupClick: () -> Unit,
     onImportBackupClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val activeDownload = uiState.slmDownloadState as? SlmDownloadState.Downloading
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -300,8 +313,8 @@ fun SettingsScreen(
 
                 val slmLabel = if (uiState.isLocalSlmInstalled) {
                     val fileLabel = uiState.installedSlmFileName ?: "Modelo local activo"
-                    val sizeKb = (uiState.installedSlmSizeBytes ?: 0L) / 1024L
-                    if (sizeKb > 0L) "$fileLabel ($sizeKb KB)" else fileLabel
+                    val formattedSize = formatBytes(uiState.installedSlmSizeBytes ?: 0L)
+                    if (formattedSize.isNotEmpty()) "$fileLabel ($formattedSize)" else fileLabel
                 } else {
                     "No instalado (opcional)"
                 }
@@ -311,27 +324,93 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    text = "Importa un modelo .onnx o .gguf desde tu almacenamiento local sin permisos de red.",
+                    text = "Único acceso a red permitido en toda la app: descarga HTTPS bajo demanda desde Hugging Face sin enviar datos financieros ni telemetría.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                FilledTonalButton(
+                if (activeDownload != null) {
+                    val progress = activeDownload.progress
+                    val downloadedLabel = formatBytes(activeDownload.bytesDownloaded)
+                    val totalLabel = if (activeDownload.totalBytes > 0L) {
+                        " / ${formatBytes(activeDownload.totalBytes)}"
+                    } else {
+                        ""
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Descargando modelo local... $downloadedLabel$totalLabel",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        if (progress != null) {
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                        OutlinedButton(
+                            onClick = onCancelSlmDownload,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Default.Cancel, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Cancelar descarga")
+                        }
+                    }
+                } else {
+                    uiState.availableSlmModels.forEach { model ->
+                        val isThisModelInstalled = uiState.installedSlmFileName == model.fileName
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = model.displayName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(
+                                    text = model.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                FilledTonalButton(
+                                    onClick = { onDownloadCatalogModel(model) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Icon(Icons.Default.CloudDownload, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        if (isThisModelInstalled) {
+                                            "Re-descargar (~${model.approximateSizeMb} MB)"
+                                        } else {
+                                            "Descargar directo (~${model.approximateSizeMb} MB)"
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                OutlinedButton(
                     onClick = onImportLocalSlmClick,
+                    enabled = activeDownload == null,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.Default.UploadFile, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        if (uiState.isLocalSlmInstalled) {
-                            "Reemplazar modelo local (.onnx / .gguf)"
-                        } else {
-                            "Importar modelo local (.onnx / .gguf)"
-                        },
-                    )
+                    Text("Importar archivo local (.onnx / .gguf)")
                 }
 
-                if (uiState.isLocalSlmInstalled) {
+                if (uiState.isLocalSlmInstalled && activeDownload == null) {
                     OutlinedButton(
                         onClick = onDeleteLocalSlmClick,
                         modifier = Modifier.fillMaxWidth(),
@@ -362,8 +441,13 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(
-                    text = "Modo 100% sin internet: Activo",
+                    text = "Núcleo 100% offline: sin telemetría ni sincronización en la nube.",
                     style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    text = "Red restringida exclusivamente a descarga manual de SLM desde Hugging Face.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
                     text = "Cifrado local SQLCipher + Android Keystore: Activo",
@@ -442,6 +526,16 @@ private fun BackupPassphraseDialog(
             }
         },
     )
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes <= 0L) return ""
+    val mb = bytes.toDouble() / (1024.0 * 1024.0)
+    return if (mb >= 1.0) {
+        String.format(Locale.US, "%.1f MB", mb)
+    } else {
+        "${bytes / 1024L} KB"
+    }
 }
 
 private fun resolveDisplayName(context: android.content.Context, uri: Uri): String? {

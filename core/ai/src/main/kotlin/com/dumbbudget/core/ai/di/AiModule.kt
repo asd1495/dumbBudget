@@ -1,8 +1,10 @@
 package com.dumbbudget.core.ai.di
 
+import com.dumbbudget.core.ai.AndroidLocalSlmDownloader
 import com.dumbbudget.core.ai.AndroidLocalSlmManager
 import com.dumbbudget.core.ai.DebtStrategyNarrator
 import com.dumbbudget.core.ai.LocalDebtStrategyNarrator
+import com.dumbbudget.core.ai.LocalSlmDownloader
 import com.dumbbudget.core.ai.LocalSlmManager
 import com.dumbbudget.core.ai.OnnxTransactionClassifier
 import com.dumbbudget.core.ai.TransactionClassifier
@@ -27,6 +29,12 @@ abstract class AiModule {
     abstract fun bindLocalSlmManager(
         impl: AndroidLocalSlmManager,
     ): LocalSlmManager
+
+    @Binds
+    @Singleton
+    abstract fun bindLocalSlmDownloader(
+        impl: AndroidLocalSlmDownloader,
+    ): LocalSlmDownloader
 
     @Binds
     @Singleton

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+        SAFEGUARD.md Section 1 — SOLE AUTHORIZED EXCEPTION:
+        Isolated strictly inside :core:ai for explicit, user-initiated HTTPS download of
+        optional local SLM weights from allowlisted Hugging Face hosts.
+        NO telemetry, NO cloud APIs, NO automatic background requests.
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+</manifest>

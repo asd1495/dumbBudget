@@ -1,8 +1,12 @@
 package com.dumbbudget.feature.settings
 
 import com.dumbbudget.core.ai.CategorySuggestion
+import com.dumbbudget.core.ai.LocalSlmCatalog
+import com.dumbbudget.core.ai.LocalSlmDownloader
 import com.dumbbudget.core.ai.LocalSlmManager
 import com.dumbbudget.core.ai.LocalSlmModelInfo
+import com.dumbbudget.core.ai.SlmCatalogModel
+import com.dumbbudget.core.ai.SlmDownloadState
 import com.dumbbudget.core.ai.TransactionClassifier
 import com.dumbbudget.core.database.backup.BackupSummary
 import com.dumbbudget.core.database.backup.EncryptedBackupManager
@@ -13,6 +17,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -48,14 +53,16 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `toggling AMOLED, currency, AI, and encrypted backup updates state cleanly`() = runTest(testDispatcher) {
+    fun `toggling AMOLED, currency, AI download, and encrypted backup updates state cleanly`() = runTest(testDispatcher) {
         val fakeRepo = FakeUserPreferencesRepository()
         val fakeSlmManager = FakeLocalSlmManager()
+        val fakeDownloader = FakeLocalSlmDownloader()
         val fakeClassifier = FakeSettingsClassifier()
         val fakeBackupManager = FakeEncryptedBackupManager()
         val viewModel = SettingsViewModel(
             userPreferencesRepository = fakeRepo,
             localSlmManager = fakeSlmManager,
+            localSlmDownloader = fakeDownloader,
             transactionClassifier = fakeClassifier,
             encryptedBackupManager = fakeBackupManager,
         )
@@ -73,14 +80,22 @@ class SettingsViewModelTest {
         assertEquals("EUR", viewModel.uiState.value.defaultCurrencyCode)
         assertEquals(1, fakeClassifier.releaseCalls)
 
-        viewModel.importLocalSlmModel("phi3-mini.gguf", ByteArrayInputStream(byteArrayOf(1, 2, 3, 4)))
+        // Direct in-app SLM download from catalog
+        val model = LocalSlmCatalog.models.first()
+        viewModel.downloadCatalogSlmModel(model)
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.isLocalSlmInstalled)
-        assertEquals("phi3-mini.gguf", viewModel.uiState.value.installedSlmFileName)
+        assertEquals(model.fileName, viewModel.uiState.value.installedSlmFileName)
 
         viewModel.deleteLocalSlmModel()
         advanceUntilIdle()
         assertFalse(viewModel.uiState.value.isLocalSlmInstalled)
+
+        // Offline local import still works
+        viewModel.importLocalSlmModel("phi3-mini.gguf", ByteArrayInputStream(byteArrayOf(1, 2, 3, 4)))
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isLocalSlmInstalled)
+        assertEquals("phi3-mini.gguf", viewModel.uiState.value.installedSlmFileName)
 
         val exportPassphrase = "MiPassword123".toCharArray()
         viewModel.exportEncryptedBackup(exportPassphrase, ByteArrayOutputStream())
@@ -134,6 +149,20 @@ private class FakeLocalSlmManager : LocalSlmManager {
     override suspend fun deleteInstalledModel(): Boolean {
         info = null
         return true
+    }
+}
+
+private class FakeLocalSlmDownloader : LocalSlmDownloader {
+    override fun downloadModel(model: SlmCatalogModel): Flow<SlmDownloadState> = flow {
+        emit(SlmDownloadState.Downloading(model.id, 1024L, 2048L))
+        emit(
+            SlmDownloadState.Completed(
+                LocalSlmModelInfo(
+                    fileName = model.fileName,
+                    sizeBytes = 2048L,
+                ),
+            ),
+        )
     }
 }
 
