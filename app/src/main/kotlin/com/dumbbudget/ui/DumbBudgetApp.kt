@@ -8,6 +8,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -15,6 +16,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
@@ -71,10 +73,13 @@ fun DumbBudgetApp(
     Row(modifier = modifier.fillMaxSize()) {
         if (useNavigationRail) {
             NavigationRail(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 header = {
                     if (showQuickCaptureFab) {
                         FloatingActionButton(
                             onClick = { isQuickCaptureOpen = true },
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Add,
@@ -102,15 +107,22 @@ fun DumbBudgetApp(
 
         Scaffold(
             modifier = Modifier.weight(1f),
+            containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 TopAppBar(
                     title = { Text(text = activeTopLevel.label) },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    ),
                 )
             },
             floatingActionButton = {
                 if (!useNavigationRail && showQuickCaptureFab) {
                     FloatingActionButton(
                         onClick = { isQuickCaptureOpen = true },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
                     ) {
                         Icon(
                             imageVector = Icons.Default.Add,
@@ -121,7 +133,9 @@ fun DumbBudgetApp(
             },
             bottomBar = {
                 if (!useNavigationRail) {
-                    NavigationBar {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    ) {
                         TopLevelDestination.entries.forEach { destination ->
                             NavigationBarItem(
                                 selected = activeTopLevel == destination,

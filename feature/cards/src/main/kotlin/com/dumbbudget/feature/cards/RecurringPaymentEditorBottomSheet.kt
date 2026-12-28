@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dumbbudget.core.common.money.MoneyFormatter
+import com.dumbbudget.core.common.ui.asTabularNumeric
 import com.dumbbudget.core.model.Account
 import com.dumbbudget.core.model.Category
 import com.dumbbudget.core.model.CategoryType
@@ -174,6 +175,7 @@ fun RecurringPaymentEditorBottomSheet(
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it },
+                    textStyle = MaterialTheme.typography.titleLarge.asTabularNumeric(),
                     prefix = { Text("$") },
                     placeholder = { Text("0.00") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

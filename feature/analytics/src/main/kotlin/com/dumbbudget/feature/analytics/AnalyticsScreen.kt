@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dumbbudget.core.common.money.MoneyFormatter
+import com.dumbbudget.core.common.ui.asTabularNumeric
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -157,17 +158,17 @@ fun AnalyticsScreen(
                             )
                             Text(
                                 text = "Ingresos: ${MoneyFormatter.formatCents(uiState.totalIncomeCents, uiState.currencyCode)}",
-                                style = MaterialTheme.typography.bodyLarge,
+                                style = MaterialTheme.typography.bodyLarge.asTabularNumeric(),
                                 color = MaterialTheme.colorScheme.tertiary,
                             )
                             Text(
                                 text = "Gastos: ${MoneyFormatter.formatCents(uiState.totalExpenseCents, uiState.currencyCode)}",
-                                style = MaterialTheme.typography.bodyLarge,
+                                style = MaterialTheme.typography.bodyLarge.asTabularNumeric(),
                                 color = MaterialTheme.colorScheme.error,
                             )
                             Text(
                                 text = "Balance neto: ${MoneyFormatter.formatCents(uiState.netFlowCents, uiState.currencyCode)}",
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.titleSmall.asTabularNumeric(),
                                 color = if (uiState.netFlowCents >= 0L) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
@@ -792,7 +793,7 @@ private fun CategorySpendRow(
                 )
                 Text(
                     text = "${MoneyFormatter.formatCents(item.amountCents, currencyCode)} ($pct%)",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.asTabularNumeric(),
                     color = MaterialTheme.colorScheme.error,
                 )
             }
@@ -832,7 +833,7 @@ private fun CardUtilizationRow(
                 )
                 Text(
                     text = "$pct%",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmall.asTabularNumeric(),
                     color = barColor,
                 )
             }
@@ -844,7 +845,7 @@ private fun CardUtilizationRow(
             Text(
                 text = "${MoneyFormatter.formatCents(item.currentBalanceCents, currencyCode)} / " +
                     MoneyFormatter.formatCents(item.creditLimitCents, currencyCode),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.asTabularNumeric(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

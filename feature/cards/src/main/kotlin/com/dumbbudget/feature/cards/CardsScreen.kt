@@ -59,6 +59,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dumbbudget.core.common.date.BillingCycleDates
 import com.dumbbudget.core.common.money.MoneyFormatter
+import com.dumbbudget.core.common.ui.asTabularNumeric
 import com.dumbbudget.core.model.CreditCard
 import com.dumbbudget.core.model.InstallmentPlan
 import com.dumbbudget.core.model.RecurringPayment
@@ -317,19 +318,19 @@ private fun CardsTabContent(
                         )
                         Text(
                             text = MoneyFormatter.formatCents(uiState.totalDebtCents, uiState.currencyCode),
-                            style = MaterialTheme.typography.headlineSmall,
+                            style = MaterialTheme.typography.headlineSmall.asTabularNumeric(),
                         )
                         Text(
                             text = "Total a pagar sin intereses: " +
                                 MoneyFormatter.formatCents(uiState.totalStatementCents, uiState.currencyCode),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyMedium.asTabularNumeric(),
                             color = MaterialTheme.colorScheme.primary,
                         )
                         if (monthlyCommitmentsCents > 0L) {
                             Text(
                                 text = "Compromiso mensual (Recurrentes + Meses): " +
                                     MoneyFormatter.formatCents(monthlyCommitmentsCents, uiState.currencyCode),
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.asTabularNumeric(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -344,7 +345,7 @@ private fun CardsTabContent(
                         )
                         Text(
                             text = "Límite combinado: ${MoneyFormatter.formatCents(uiState.totalLimitCents, uiState.currencyCode)}",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.asTabularNumeric(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -421,7 +422,7 @@ private fun RecurringPaymentsTabContent(
                     )
                     Text(
                         text = MoneyFormatter.formatCents(uiState.monthlyRecurringTotalCents, uiState.currencyCode),
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.headlineSmall.asTabularNumeric(),
                     )
                     Text(
                         text = "Suscripciones como Netflix, Spotify o Apple Music se registran automáticamente cada mes al llegar su día de cargo.",
@@ -498,7 +499,7 @@ private fun RecurringPaymentsTabContent(
                             }
                             Text(
                                 text = MoneyFormatter.formatCents(payment.amountCents, uiState.currencyCode),
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleMedium.asTabularNumeric(),
                                 color = MaterialTheme.colorScheme.error,
                             )
                         }
@@ -574,12 +575,12 @@ private fun InstallmentPlansTabContent(
                     )
                     Text(
                         text = "${MoneyFormatter.formatCents(uiState.monthlyInstallmentsTotalCents, uiState.currencyCode)} / mes",
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.headlineSmall.asTabularNumeric(),
                     )
                     Text(
                         text = "Saldo pendiente en planes: " +
                             MoneyFormatter.formatCents(totalRemainingCents, uiState.currencyCode),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyMedium.asTabularNumeric(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -674,7 +675,7 @@ private fun InstallmentPlanCard(
             ) {
                 Text(
                     text = "Mensualidad: ${MoneyFormatter.formatCents(plan.monthlyInstallmentCents, currencyCode)}",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.asTabularNumeric(),
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
@@ -686,7 +687,7 @@ private fun InstallmentPlanCard(
             Text(
                 text = "Restante: ${MoneyFormatter.formatCents(plan.remainingBalanceCents, currencyCode)} · " +
                     "Total financiado: ${MoneyFormatter.formatCents(plan.totalPayableCents, currencyCode)}",
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.asTabularNumeric(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
@@ -776,15 +777,15 @@ private fun CreditCardSummaryItem(
             Text(
                 text = "Saldo: ${MoneyFormatter.formatCents(card.currentBalanceCents, currencyCode)} / " +
                     MoneyFormatter.formatCents(card.creditLimitCents, currencyCode),
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.asTabularNumeric(),
             )
             Text(
                 text = "Pago sin intereses: ${MoneyFormatter.formatCents(card.statementBalanceCents, currencyCode)}",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.asTabularNumeric(),
             )
             Text(
                 text = "Pago mínimo: ${MoneyFormatter.formatCents(card.minimumPaymentCents, currencyCode)}",
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.asTabularNumeric(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (domiciledCount > 0 || activePlansCount > 0) {

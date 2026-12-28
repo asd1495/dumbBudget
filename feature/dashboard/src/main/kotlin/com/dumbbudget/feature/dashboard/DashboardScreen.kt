@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Button
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dumbbudget.core.common.money.MoneyFormatter
+import com.dumbbudget.core.common.ui.asTabularNumeric
 import com.dumbbudget.core.model.Account
 import com.dumbbudget.core.model.AccountType
 import com.dumbbudget.core.model.Category
@@ -128,7 +130,13 @@ fun DashboardScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "balance_summary") {
-                    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                    ElevatedCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.elevatedCardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                    ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -136,26 +144,28 @@ fun DashboardScreen(
                             Text(
                                 text = "Balance disponible",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                             )
                             Text(
                                 text = MoneyFormatter.formatCents(
                                     cents = uiState.totalBalanceCents,
                                     currencyCode = uiState.currencyCode,
                                 ),
-                                style = MaterialTheme.typography.headlineMedium,
+                                style = MaterialTheme.typography.headlineMedium.asTabularNumeric(),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
+                            val isDarkHero = MaterialTheme.colorScheme.background.luminance() < 0.5f
                             Text(
                                 text = "Deuda en tarjetas (${uiState.activeCardsCount}): " +
                                     MoneyFormatter.formatCents(
                                         cents = uiState.totalCardDebtCents,
                                         currencyCode = uiState.currencyCode,
                                     ),
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodyMedium.asTabularNumeric(),
                                 color = if (uiState.totalCardDebtCents > 0L) {
-                                    MaterialTheme.colorScheme.error
+                                    if (isDarkHero) Color(0xFFFFB4AB) else MaterialTheme.colorScheme.error
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                                 },
                             )
                         }
@@ -274,7 +284,7 @@ private fun AccountSummaryCard(
                     cents = account.balanceCents,
                     currencyCode = account.currencyCode,
                 ),
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.asTabularNumeric(),
             )
         }
     }
@@ -337,7 +347,7 @@ private fun RecentTransactionItem(
             }
             Text(
                 text = "$prefix${MoneyFormatter.formatCents(transaction.amountCents, currencyCode)}",
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.asTabularNumeric(),
                 color = indicatorColor,
             )
         }
@@ -410,6 +420,7 @@ private fun AddAccountBottomSheet(
             OutlinedTextField(
                 value = balanceText,
                 onValueChange = { balanceText = it },
+                textStyle = MaterialTheme.typography.titleMedium.asTabularNumeric(),
                 prefix = { Text("$") },
                 placeholder = { Text("0.00") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

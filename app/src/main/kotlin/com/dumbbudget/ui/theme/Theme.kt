@@ -2,10 +2,8 @@ package com.dumbbudget.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -23,16 +21,20 @@ data class FinancialColors(
 
 private val LightFinancialColors = FinancialColors(
     income = Color(0xFF1B7A43),
-    expense = Color(0xFFC63D2F),
+    expense = Color(0xFFD32F2F),
     dueSoonAlert = Color(0xFFB3261E),
-    aiSuggestionContainer = Color(0xFFE8DEF8),
+    aiSuggestionContainer = Color(0xFFD8E2FF),
 )
 
 private val DarkFinancialColors = FinancialColors(
-    income = Color(0xFF6DD58C),
-    expense = Color(0xFFFF8A80),
+    income = Color(0xFF66BB6A),
+    expense = Color(0xFFEF5350),
     dueSoonAlert = Color(0xFFF2B8B5),
-    aiSuggestionContainer = Color(0xFF4A4458),
+    aiSuggestionContainer = Color(0xFF3B465F),
+)
+
+private val AmoledFinancialColors = DarkFinancialColors.copy(
+    aiSuggestionContainer = Color(0xFF232A3B),
 )
 
 val LocalFinancialColors = staticCompositionLocalOf { LightFinancialColors }
@@ -41,32 +43,37 @@ val LocalFinancialColors = staticCompositionLocalOf { LightFinancialColors }
 fun DumbBudgetTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     amoledPureBlack: Boolean = false,
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val baseScheme = when {
-        dynamicColor && darkTheme -> dynamicDarkColorScheme(context)
-        dynamicColor && !darkTheme -> dynamicLightColorScheme(context)
-        darkTheme -> darkColorScheme()
-        else -> lightColorScheme()
-    }
-
-    val colorScheme = if (darkTheme && amoledPureBlack) {
-        baseScheme.copy(
+    val colorScheme = when {
+        dynamicColor && darkTheme && amoledPureBlack -> dynamicDarkColorScheme(context).copy(
             background = Color.Black,
             surface = Color.Black,
             surfaceContainerLowest = Color.Black,
+            surfaceContainerLow = Color(0xFF121417),
+            surfaceContainer = Color(0xFF121417),
+            secondaryContainer = Color(0xFF232A3B),
+            outlineVariant = Color(0xFF2C2F36),
         )
-    } else {
-        baseScheme
+        dynamicColor && darkTheme -> dynamicDarkColorScheme(context)
+        dynamicColor && !darkTheme -> dynamicLightColorScheme(context)
+        darkTheme && amoledPureBlack -> BluecoinAmoledColorScheme
+        darkTheme -> BluecoinDarkColorScheme
+        else -> BluecoinLightColorScheme
     }
 
-    val financialColors = if (darkTheme) DarkFinancialColors else LightFinancialColors
+    val financialColors = when {
+        darkTheme && amoledPureBlack -> AmoledFinancialColors
+        darkTheme -> DarkFinancialColors
+        else -> LightFinancialColors
+    }
 
     CompositionLocalProvider(LocalFinancialColors provides financialColors) {
         MaterialTheme(
             colorScheme = colorScheme,
+            typography = DumbBudgetTypography,
             content = content,
         )
     }

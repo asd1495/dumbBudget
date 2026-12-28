@@ -37,11 +37,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.dumbbudget.core.ai.NarratedDebtRecommendation
 import com.dumbbudget.core.common.money.MoneyFormatter
+import com.dumbbudget.core.common.ui.JetBrainsMonoFontFamily
+import com.dumbbudget.core.common.ui.asTabularNumeric
 import com.dumbbudget.core.model.CardPaymentAllocation
 import com.dumbbudget.core.model.DebtPaymentPlan
 import com.dumbbudget.core.model.DebtStrategyType
@@ -95,6 +96,7 @@ fun PaymentSimulatorBottomSheet(
             OutlinedTextField(
                 value = budgetText,
                 onValueChange = onBudgetChanged,
+                textStyle = MaterialTheme.typography.titleLarge.asTabularNumeric(),
                 prefix = { Text("$") },
                 placeholder = { Text("0.00") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -262,7 +264,7 @@ fun PaymentSimulatorBottomSheet(
                                 Text(
                                     text = narrated.verifiedJson,
                                     style = MaterialTheme.typography.bodySmall.copy(
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = JetBrainsMonoFontFamily,
                                     ),
                                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                                 )
@@ -271,7 +273,7 @@ fun PaymentSimulatorBottomSheet(
                                 Text(
                                     text = narrated.rawSlmOutput!!,
                                     style = MaterialTheme.typography.bodySmall.copy(
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = JetBrainsMonoFontFamily,
                                     ),
                                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                                 )
@@ -304,7 +306,7 @@ private fun AllocationRow(
             )
             Text(
                 text = MoneyFormatter.formatCents(allocation.suggestedAmountCents, currencyCode),
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.asTabularNumeric(),
                 color = if (allocation.coversStatementBalance) {
                     MaterialTheme.colorScheme.tertiary
                 } else {

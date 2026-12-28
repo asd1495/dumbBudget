@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dumbbudget.core.common.money.MoneyFormatter
+import com.dumbbudget.core.common.ui.asTabularNumeric
 import com.dumbbudget.core.model.Account
 import com.dumbbudget.core.model.Category
 import com.dumbbudget.core.model.Transaction
@@ -233,7 +234,7 @@ private fun TransactionListCard(
             }
             Text(
                 text = "$prefix${MoneyFormatter.formatCents(transaction.amountCents, currencyCode)}",
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.asTabularNumeric(),
                 color = indicatorColor,
             )
             IconButton(onClick = onDeleteClick) {

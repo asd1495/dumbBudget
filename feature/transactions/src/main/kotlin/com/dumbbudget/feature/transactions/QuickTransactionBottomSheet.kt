@@ -63,6 +63,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dumbbudget.core.common.money.InstallmentCalculator
 import com.dumbbudget.core.common.money.MoneyFormatter
+import com.dumbbudget.core.common.ui.asTabularNumeric
 import com.dumbbudget.core.model.Account
 import com.dumbbudget.core.model.Category
 import com.dumbbudget.core.model.CategoryType
@@ -202,6 +203,7 @@ fun QuickTransactionBottomSheet(
                 OutlinedTextField(
                     value = draft.amountText,
                     onValueChange = onAmountChanged,
+                    textStyle = MaterialTheme.typography.titleLarge.asTabularNumeric(),
                     prefix = { Text("$") },
                     placeholder = { Text("0.00") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
