@@ -34,4 +34,15 @@ class MoneyFormatterTest {
         assertEquals("62%", MoneyFormatter.formatInterestRateBps(6200))
         assertEquals("45.75%", MoneyFormatter.formatInterestRateBps(4575))
     }
+
+    @Test
+    fun `parseInterestRateToBps parses exact basis points and rejects invalid rates`() {
+        assertEquals(6200, MoneyFormatter.parseInterestRateToBps("62"))
+        assertEquals(4575, MoneyFormatter.parseInterestRateToBps("45.75%"))
+        assertEquals(0, MoneyFormatter.parseInterestRateToBps("0"))
+        assertNull(MoneyFormatter.parseInterestRateToBps(""))
+        assertNull(MoneyFormatter.parseInterestRateToBps("-5"))
+        assertNull(MoneyFormatter.parseInterestRateToBps("abc"))
+        assertNull(MoneyFormatter.parseInterestRateToBps("600"))
+    }
 }

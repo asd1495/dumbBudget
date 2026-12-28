@@ -50,4 +50,22 @@ object MoneyFormatter {
         val percentage = BigDecimal.valueOf(bps.toLong(), 2).stripTrailingZeros()
         return "${percentage.toPlainString()}%"
     }
+
+    /**
+     * Parses an annual interest rate percentage string (e.g. "62", "45.75", "0") into
+     * exact integer basis points (e.g. 6200, 4575, 0) using [BigDecimal].
+     */
+    fun parseInterestRateToBps(rawInput: String): Int? {
+        val cleaned = rawInput.trim().replace("%", "").replace(",", "").replace(" ", "")
+        if (cleaned.isEmpty()) return null
+        val decimal = cleaned.toBigDecimalOrNull() ?: return null
+        val bpsLong = runCatching {
+            decimal.setScale(2, RoundingMode.HALF_UP)
+                .movePointRight(2)
+                .longValueExact()
+        }.getOrNull() ?: return null
+        return if (bpsLong in 0L..MAX_INTEREST_RATE_BPS) bpsLong.toInt() else null
+    }
+
+    private const val MAX_INTEREST_RATE_BPS = 50_000L // 500.00% safety bound
 }

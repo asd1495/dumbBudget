@@ -9,7 +9,11 @@ sealed interface CardsUiState {
 
     data class Success(
         val cards: List<CreditCard>,
+        val currencyCode: String = "MXN",
+        val totalDebtCents: Long = 0L,
+        val totalLimitCents: Long = 0L,
         val selectedStrategy: DebtStrategyType = DebtStrategyType.AVALANCHE,
+        val simulationBudgetText: String = "",
         val simulatedPlan: DebtPaymentPlan? = null,
         val isLocalSlmAvailable: Boolean = false,
     ) : CardsUiState

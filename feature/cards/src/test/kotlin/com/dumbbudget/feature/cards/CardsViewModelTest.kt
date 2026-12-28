@@ -1,0 +1,219 @@
+package com.dumbbudget.feature.cards
+
+import com.dumbbudget.core.database.repository.CreditCardRepository
+import com.dumbbudget.core.database.repository.UserPreferencesRepository
+import com.dumbbudget.core.model.CreditCard
+import com.dumbbudget.core.model.DebtStrategyType
+import com.dumbbudget.core.model.UserPreferences
+import com.dumbbudget.feature.cards.domain.CalculateDebtStrategyUseCase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CardsViewModelTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `saveCard creates, edits, archives and validates billing days`() = runTest(testDispatcher) {
+        val cardRepo = FakeCardsRepository()
+        val prefsRepo = FakeCardsPreferencesRepository()
+        val viewModel = CardsViewModel(
+            creditCardRepository = cardRepo,
+            userPreferencesRepository = prefsRepo,
+            calculateDebtStrategyUseCase = CalculateDebtStrategyUseCase(),
+        )
+
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        // Invalid cutoffDay (32) must be ignored
+        viewModel.saveCard(
+            existingCardId = null,
+            name = "Invalid",
+            creditLimitCents = 100_000L,
+            currentBalanceCents = 10_000L,
+            statementBalanceCents = 10_000L,
+            minimumPaymentCents = 1_000L,
+            cutoffDay = 32,
+            paymentDueDay = 5,
+            annualInterestRateBps = 5000,
+        )
+        advanceUntilIdle()
+        assertEquals(0, (viewModel.uiState.value as CardsUiState.Success).cards.size)
+
+        // Valid creation
+        viewModel.saveCard(
+            existingCardId = null,
+            name = "Banamex Oro",
+            creditLimitCents = 2_000_000L,
+            currentBalanceCents = 450_000L,
+            statementBalanceCents = 450_000L,
+            minimumPaymentCents = 45_000L,
+            cutoffDay = 15,
+            paymentDueDay = 5,
+            annualInterestRateBps = 6200,
+        )
+        advanceUntilIdle()
+
+        val afterCreate = viewModel.uiState.value as CardsUiState.Success
+        assertEquals(1, afterCreate.cards.size)
+        assertEquals(450_000L, afterCreate.totalDebtCents)
+        assertEquals(2_000_000L, afterCreate.totalLimitCents)
+
+        // Edit existing card
+        val createdId = afterCreate.cards.first().id
+        viewModel.saveCard(
+            existingCardId = createdId,
+            name = "Banamex Oro Editada",
+            creditLimitCents = 2_500_000L,
+            currentBalanceCents = 400_000L,
+            statementBalanceCents = 400_000L,
+            minimumPaymentCents = 40_000L,
+            cutoffDay = 16,
+            paymentDueDay = 6,
+            annualInterestRateBps = 5900,
+        )
+        advanceUntilIdle()
+
+        val afterEdit = viewModel.uiState.value as CardsUiState.Success
+        assertEquals(1, afterEdit.cards.size)
+        assertEquals("Banamex Oro Editada", afterEdit.cards.first().name)
+        assertEquals(400_000L, afterEdit.totalDebtCents)
+
+        // Archive removes from active list
+        viewModel.archiveCard(createdId)
+        advanceUntilIdle()
+        assertEquals(0, (viewModel.uiState.value as CardsUiState.Success).cards.size)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `live simulator updates deterministic plan on budget and strategy changes and reflects SLM flag`() = runTest(testDispatcher) {
+        val highApr = CreditCard(
+            id = "card-high",
+            name = "Alta Tasa",
+            creditLimitCents = 1_000_000L,
+            currentBalanceCents = 500_000L,
+            statementBalanceCents = 500_000L,
+            minimumPaymentCents = 50_000L,
+            cutoffDay = 10,
+            paymentDueDay = 25,
+            annualInterestRateBps = 6800,
+        )
+        val lowBal = CreditCard(
+            id = "card-small",
+            name = "Saldo Chico",
+            creditLimitCents = 1_000_000L,
+            currentBalanceCents = 120_000L,
+            statementBalanceCents = 120_000L,
+            minimumPaymentCents = 20_000L,
+            cutoffDay = 10,
+            paymentDueDay = 25,
+            annualInterestRateBps = 3000,
+        )
+        val prefsRepo = FakeCardsPreferencesRepository()
+        val viewModel = CardsViewModel(
+            creditCardRepository = FakeCardsRepository(listOf(highApr, lowBal)),
+            userPreferencesRepository = prefsRepo,
+            calculateDebtStrategyUseCase = CalculateDebtStrategyUseCase(),
+        )
+
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        val initial = viewModel.uiState.value as CardsUiState.Success
+        assertNull(initial.simulatedPlan)
+        assertFalse(initial.isLocalSlmAvailable)
+
+        // Enter budget -> instant Avalanche plan
+        viewModel.onSimulationBudgetChanged("3000")
+        advanceUntilIdle()
+        val avalanchePlan = (viewModel.uiState.value as CardsUiState.Success).simulatedPlan
+        assertNotNull(avalanchePlan)
+        assertEquals(DebtStrategyType.AVALANCHE, avalanchePlan!!.strategy)
+        assertEquals("card-high", avalanchePlan.allocations.first().cardId)
+        assertEquals(300_000L, avalanchePlan.totalAllocatedCents)
+
+        // Switch strategy -> Snowball prioritizes lowBal
+        viewModel.onStrategySelected(DebtStrategyType.SNOWBALL)
+        advanceUntilIdle()
+        val snowballPlan = (viewModel.uiState.value as CardsUiState.Success).simulatedPlan
+        assertNotNull(snowballPlan)
+        assertEquals(DebtStrategyType.SNOWBALL, snowballPlan!!.strategy)
+        assertEquals("card-small", snowballPlan.allocations.first().cardId)
+
+        // Toggle local SLM installed -> button becomes visible
+        prefsRepo.setLocalSlmInstalled(true)
+        advanceUntilIdle()
+        assertTrue((viewModel.uiState.value as CardsUiState.Success).isLocalSlmAvailable)
+
+        collectJob.cancel()
+    }
+}
+
+private class FakeCardsRepository(initial: List<CreditCard> = emptyList()) : CreditCardRepository {
+    private val state = MutableStateFlow(initial)
+
+    override fun observeActiveCards(): Flow<List<CreditCard>> =
+        state.map { list -> list.filter { it.isActive } }
+
+    override suspend fun getById(id: String): CreditCard? = state.value.firstOrNull { it.id == id }
+
+    override suspend fun upsert(card: CreditCard) {
+        state.value = state.value.filterNot { it.id == card.id } + card
+    }
+
+    override suspend fun archive(id: String) {
+        state.value = state.value.map { if (it.id == id) it.copy(isActive = false) else it }
+    }
+}
+
+private class FakeCardsPreferencesRepository : UserPreferencesRepository {
+    private val state = MutableStateFlow(UserPreferences())
+    override fun observePreferences(): Flow<UserPreferences> = state
+    override suspend fun setAmoledPureBlack(enabled: Boolean) {
+        state.value = state.value.copy(amoledPureBlackEnabled = enabled)
+    }
+
+    override suspend fun setDefaultCurrencyCode(currencyCode: String) {
+        state.value = state.value.copy(defaultCurrencyCode = currencyCode)
+    }
+
+    override suspend fun setLocalSlmInstalled(installed: Boolean) {
+        state.value = state.value.copy(isLocalSlmInstalled = installed)
+    }
+}
