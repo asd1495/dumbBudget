@@ -4,6 +4,7 @@ import com.dumbbudget.core.ai.SpendingInsightResult
 import java.time.LocalDate
 
 sealed interface AnalyticsTimeRange {
+    data object ThisMonth : AnalyticsTimeRange
     data object OneWeek : AnalyticsTimeRange
     data object ThreeMonths : AnalyticsTimeRange
     data object SixMonths : AnalyticsTimeRange

@@ -39,7 +39,7 @@ class AnalyticsViewModel @Inject constructor(
     private val spendingInsightGenerator: SpendingInsightGenerator,
 ) : ViewModel() {
 
-    private val selectedRange = MutableStateFlow<AnalyticsTimeRange>(AnalyticsTimeRange.SixMonths)
+    private val selectedRange = MutableStateFlow<AnalyticsTimeRange>(AnalyticsTimeRange.ThisMonth)
     private val aiInsight = MutableStateFlow<SpendingInsightResult?>(null)
     private val isGeneratingAiInsight = MutableStateFlow(false)
 
@@ -224,6 +224,7 @@ class AnalyticsViewModel @Inject constructor(
         ): Pair<LocalDate, LocalDate> {
             val currentMonth = YearMonth.from(referenceDate)
             return when (timeRange) {
+                AnalyticsTimeRange.ThisMonth -> currentMonth.atDay(1) to referenceDate
                 AnalyticsTimeRange.OneWeek -> referenceDate.minusDays(6) to referenceDate
                 AnalyticsTimeRange.ThreeMonths -> currentMonth.minusMonths(2).atDay(1) to referenceDate
                 AnalyticsTimeRange.SixMonths -> currentMonth.minusMonths(5).atDay(1) to referenceDate
@@ -239,6 +240,26 @@ class AnalyticsViewModel @Inject constructor(
             filteredTransactions: List<Pair<Transaction, LocalDate>>,
             locale: Locale,
         ): List<ComboChartPoint> = when (timeRange) {
+            AnalyticsTimeRange.ThisMonth -> {
+                val spanDays = ChronoUnit.DAYS.between(startDate, endDate) + 1L
+                if (spanDays <= DAILY_BUCKET_MAX_DAYS) {
+                    buildDailySeries(
+                        startDate = startDate,
+                        endDate = endDate,
+                        filtered = filteredTransactions,
+                        useWeekdayLabel = false,
+                        locale = locale,
+                    )
+                } else {
+                    buildWeeklySeries(
+                        startDate = startDate,
+                        endDate = endDate,
+                        filtered = filteredTransactions,
+                        locale = locale,
+                    )
+                }
+            }
+
             AnalyticsTimeRange.OneWeek -> buildDailySeries(
                 startDate = startDate,
                 endDate = endDate,

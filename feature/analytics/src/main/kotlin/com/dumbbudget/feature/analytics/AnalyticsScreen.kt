@@ -5,8 +5,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,29 +18,37 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDateRangePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +67,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -325,50 +336,199 @@ private fun TimeRangeSelectorBar(
     onTimeRangeSelected: (AnalyticsTimeRange) -> Unit,
     onOpenCustomRangePicker: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item(key = "range_1w") {
-                FilterChip(
-                    selected = selectedRange == AnalyticsTimeRange.OneWeek,
-                    onClick = { onTimeRangeSelected(AnalyticsTimeRange.OneWeek) },
-                    label = { Text("1 semana") },
+    var showRangePickerModal by rememberSaveable { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = "Rango de tiempo",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { showRangePickerModal = true },
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CalendarMonth,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
                 )
-            }
-            item(key = "range_3m") {
-                FilterChip(
-                    selected = selectedRange == AnalyticsTimeRange.ThreeMonths,
-                    onClick = { onTimeRangeSelected(AnalyticsTimeRange.ThreeMonths) },
-                    label = { Text("3 meses") },
-                )
-            }
-            item(key = "range_6m") {
-                FilterChip(
-                    selected = selectedRange == AnalyticsTimeRange.SixMonths,
-                    onClick = { onTimeRangeSelected(AnalyticsTimeRange.SixMonths) },
-                    label = { Text("6 meses") },
-                )
-            }
-            item(key = "range_1y") {
-                FilterChip(
-                    selected = selectedRange == AnalyticsTimeRange.OneYear,
-                    onClick = { onTimeRangeSelected(AnalyticsTimeRange.OneYear) },
-                    label = { Text("1 año") },
-                )
-            }
-            item(key = "range_custom") {
-                FilterChip(
-                    selected = selectedRange is AnalyticsTimeRange.Custom,
-                    onClick = onOpenCustomRangePicker,
-                    label = { Text("Personalizado") },
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = selectedRange.displayLabel(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = rangeSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = "Seleccionar rango de tiempo",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
-        Text(
-            text = rangeSubtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+    }
+
+    if (showRangePickerModal) {
+        TimeRangePickerModal(
+            selectedRange = selectedRange,
+            onPresetSelected = { range ->
+                onTimeRangeSelected(range)
+                showRangePickerModal = false
+            },
+            onCustomSelected = {
+                showRangePickerModal = false
+                onOpenCustomRangePicker()
+            },
+            onDismiss = { showRangePickerModal = false },
         )
     }
+}
+
+private data class TimeRangeOption(
+    val key: String,
+    val title: String,
+    val subtitle: String,
+    val range: AnalyticsTimeRange,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimeRangePickerModal(
+    selectedRange: AnalyticsTimeRange,
+    onPresetSelected: (AnalyticsTimeRange) -> Unit,
+    onCustomSelected: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val presetOptions = listOf(
+        TimeRangeOption(
+            key = "this_month",
+            title = "Este mes",
+            subtitle = "Del día 1 del mes actual hasta hoy",
+            range = AnalyticsTimeRange.ThisMonth,
+        ),
+        TimeRangeOption(
+            key = "one_week",
+            title = "1 semana",
+            subtitle = "Últimos 7 días",
+            range = AnalyticsTimeRange.OneWeek,
+        ),
+        TimeRangeOption(
+            key = "three_months",
+            title = "3 meses",
+            subtitle = "Últimos 3 meses",
+            range = AnalyticsTimeRange.ThreeMonths,
+        ),
+        TimeRangeOption(
+            key = "six_months",
+            title = "6 meses",
+            subtitle = "Últimos 6 meses",
+            range = AnalyticsTimeRange.SixMonths,
+        ),
+        TimeRangeOption(
+            key = "one_year",
+            title = "1 año",
+            subtitle = "Últimos 12 meses",
+            range = AnalyticsTimeRange.OneYear,
+        ),
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 24.dp),
+        ) {
+            Text(
+                text = "Seleccionar periodo",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+            ) {
+                items(
+                    items = presetOptions,
+                    key = { "range_opt_${it.key}" },
+                ) { option ->
+                    val isSelected = selectedRange == option.range
+                    ListItem(
+                        headlineContent = { Text(option.title) },
+                        supportingContent = { Text(option.subtitle) },
+                        leadingContent = {
+                            Icon(Icons.Default.CalendarMonth, contentDescription = null)
+                        },
+                        trailingContent = {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = "Seleccionado",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        },
+                        modifier = Modifier.clickable { onPresetSelected(option.range) },
+                    )
+                }
+
+                item(key = "range_opt_custom") {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    val isCustomSelected = selectedRange is AnalyticsTimeRange.Custom
+                    ListItem(
+                        headlineContent = { Text("Personalizado") },
+                        supportingContent = { Text("Elegir fecha de inicio y fin") },
+                        leadingContent = {
+                            Icon(Icons.Default.DateRange, contentDescription = null)
+                        },
+                        trailingContent = {
+                            if (isCustomSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = "Seleccionado",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        },
+                        modifier = Modifier.clickable(onClick = onCustomSelected),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun AnalyticsTimeRange.displayLabel(): String = when (this) {
+    AnalyticsTimeRange.ThisMonth -> "Este mes"
+    AnalyticsTimeRange.OneWeek -> "1 semana"
+    AnalyticsTimeRange.ThreeMonths -> "3 meses"
+    AnalyticsTimeRange.SixMonths -> "6 meses"
+    AnalyticsTimeRange.OneYear -> "1 año"
+    is AnalyticsTimeRange.Custom -> "Personalizado"
 }
 
 /**

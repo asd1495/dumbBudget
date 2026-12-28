@@ -72,6 +72,38 @@ class AnalyticsViewModelTest {
     )
 
     @Test
+    fun `this month range bounds from day 1 to reference date and adapts daily or weekly buckets`() {
+        val lateMonth = AnalyticsViewModel.buildAnalyticsState(
+            transactions = sampleTransactions,
+            categories = listOf(food, transport, salary),
+            cards = sampleCards,
+            currencyCode = "MXN",
+            timeRange = AnalyticsTimeRange.ThisMonth,
+            referenceDate = referenceDate, // Mar 20 -> 20 days -> weekly buckets
+            zoneId = ZoneOffset.UTC,
+            locale = Locale.US,
+        )
+        assertEquals(3, lateMonth.comboSeries.size)
+        assertEquals(1_000_000L, lateMonth.totalIncomeCents)
+        assertEquals(300_000L, lateMonth.totalExpenseCents)
+        assertEquals(700_000L, lateMonth.netFlowCents)
+        assertEquals(1, lateMonth.categoryBreakdown.size)
+
+        val earlyMonth = AnalyticsViewModel.buildAnalyticsState(
+            transactions = sampleTransactions,
+            categories = listOf(food, transport, salary),
+            cards = sampleCards,
+            currencyCode = "MXN",
+            timeRange = AnalyticsTimeRange.ThisMonth,
+            referenceDate = LocalDate.of(2026, 3, 10), // Mar 1..10 -> 10 daily buckets
+            zoneId = ZoneOffset.UTC,
+            locale = Locale.US,
+        )
+        assertEquals(10, earlyMonth.comboSeries.size)
+        assertEquals(0L, earlyMonth.totalExpenseCents)
+    }
+
+    @Test
     fun `one week range creates 7 daily buckets and excludes older transactions`() {
         val state = AnalyticsViewModel.buildAnalyticsState(
             transactions = sampleTransactions,
