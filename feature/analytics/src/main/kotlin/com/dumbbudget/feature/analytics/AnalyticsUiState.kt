@@ -1,5 +1,22 @@
 package com.dumbbudget.feature.analytics
 
+import java.time.LocalDate
+
+sealed interface AnalyticsTimeRange {
+    data object OneWeek : AnalyticsTimeRange
+    data object ThreeMonths : AnalyticsTimeRange
+    data object SixMonths : AnalyticsTimeRange
+    data object OneYear : AnalyticsTimeRange
+    data class Custom(
+        val startDate: LocalDate,
+        val endDate: LocalDate,
+    ) : AnalyticsTimeRange {
+        init {
+            require(!endDate.isBefore(startDate)) { "endDate cannot be before startDate" }
+        }
+    }
+}
+
 data class CategorySpendItem(
     val categoryId: String,
     val categoryName: String,
@@ -7,11 +24,12 @@ data class CategorySpendItem(
     val shareRatio: Float,
 )
 
-data class MonthlyFlowItem(
-    val monthKey: String,
-    val monthLabel: String,
+data class ComboChartPoint(
+    val key: String,
+    val label: String,
     val incomeCents: Long,
     val expenseCents: Long,
+    val netCents: Long,
 )
 
 data class CardUtilizationItem(
@@ -27,11 +45,13 @@ sealed interface AnalyticsUiState {
 
     data class Success(
         val currencyCode: String,
+        val selectedRange: AnalyticsTimeRange,
+        val rangeSubtitle: String,
         val totalIncomeCents: Long,
         val totalExpenseCents: Long,
         val netFlowCents: Long,
         val categoryBreakdown: List<CategorySpendItem>,
-        val monthlyEvolution: List<MonthlyFlowItem>,
+        val comboSeries: List<ComboChartPoint>,
         val cardUtilizations: List<CardUtilizationItem>,
         val overallCreditUtilization: Float,
     ) : AnalyticsUiState

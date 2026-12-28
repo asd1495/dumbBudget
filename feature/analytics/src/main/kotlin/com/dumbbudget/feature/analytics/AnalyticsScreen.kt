@@ -18,15 +18,25 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,10 +45,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dumbbudget.core.common.money.MoneyFormatter
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
@@ -47,15 +66,31 @@ fun AnalyticsRoute(
     viewModel: AnalyticsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var showCustomRangeDialog by rememberSaveable { mutableStateOf(false) }
+
     AnalyticsScreen(
         uiState = uiState,
+        onTimeRangeSelected = viewModel::onTimeRangeSelected,
+        onOpenCustomRangePicker = { showCustomRangeDialog = true },
         modifier = modifier,
     )
+
+    if (showCustomRangeDialog) {
+        CustomDateRangePickerDialog(
+            onDismiss = { showCustomRangeDialog = false },
+            onConfirm = { startDate, endDate ->
+                viewModel.onCustomRangeSelected(startDate, endDate)
+                showCustomRangeDialog = false
+            },
+        )
+    }
 }
 
 @Composable
 fun AnalyticsScreen(
     uiState: AnalyticsUiState,
+    onTimeRangeSelected: (AnalyticsTimeRange) -> Unit,
+    onOpenCustomRangePicker: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     when (uiState) {
@@ -81,6 +116,15 @@ fun AnalyticsScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                item(key = "time_range_selector") {
+                    TimeRangeSelectorBar(
+                        selectedRange = uiState.selectedRange,
+                        rangeSubtitle = uiState.rangeSubtitle,
+                        onTimeRangeSelected = onTimeRangeSelected,
+                        onOpenCustomRangePicker = onOpenCustomRangePicker,
+                    )
+                }
+
                 item(key = "net_flow_card") {
                     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
@@ -88,7 +132,7 @@ fun AnalyticsScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = "Flujo local acumulado",
+                                text = "Flujo del periodo",
                                 style = MaterialTheme.typography.titleMedium,
                             )
                             Text(
@@ -104,14 +148,20 @@ fun AnalyticsScreen(
                             Text(
                                 text = "Balance neto: ${MoneyFormatter.formatCents(uiState.netFlowCents, uiState.currencyCode)}",
                                 style = MaterialTheme.typography.titleSmall,
+                                color = if (uiState.netFlowCents >= 0L) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                },
                             )
                         }
                     }
                 }
 
-                item(key = "monthly_evolution_card") {
-                    MonthlyEvolutionChartCard(
-                        items = uiState.monthlyEvolution,
+                item(key = "combo_chart_card") {
+                    ComboTrendChartCard(
+                        items = uiState.comboSeries,
+                        currencyCode = uiState.currencyCode,
                     )
                 }
 
@@ -125,7 +175,7 @@ fun AnalyticsScreen(
                 if (uiState.categoryBreakdown.isEmpty()) {
                     item(key = "category_empty") {
                         Text(
-                            text = "Registra gastos para visualizar la distribución por categoría.",
+                            text = "No hay gastos registrados en este rango de fechas.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -190,101 +240,274 @@ fun AnalyticsScreen(
 }
 
 @Composable
-private fun MonthlyEvolutionChartCard(
-    items: List<MonthlyFlowItem>,
+private fun TimeRangeSelectorBar(
+    selectedRange: AnalyticsTimeRange,
+    rangeSubtitle: String,
+    onTimeRangeSelected: (AnalyticsTimeRange) -> Unit,
+    onOpenCustomRangePicker: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "range_1w") {
+                FilterChip(
+                    selected = selectedRange == AnalyticsTimeRange.OneWeek,
+                    onClick = { onTimeRangeSelected(AnalyticsTimeRange.OneWeek) },
+                    label = { Text("1 semana") },
+                )
+            }
+            item(key = "range_3m") {
+                FilterChip(
+                    selected = selectedRange == AnalyticsTimeRange.ThreeMonths,
+                    onClick = { onTimeRangeSelected(AnalyticsTimeRange.ThreeMonths) },
+                    label = { Text("3 meses") },
+                )
+            }
+            item(key = "range_6m") {
+                FilterChip(
+                    selected = selectedRange == AnalyticsTimeRange.SixMonths,
+                    onClick = { onTimeRangeSelected(AnalyticsTimeRange.SixMonths) },
+                    label = { Text("6 meses") },
+                )
+            }
+            item(key = "range_1y") {
+                FilterChip(
+                    selected = selectedRange == AnalyticsTimeRange.OneYear,
+                    onClick = { onTimeRangeSelected(AnalyticsTimeRange.OneYear) },
+                    label = { Text("1 año") },
+                )
+            }
+            item(key = "range_custom") {
+                FilterChip(
+                    selected = selectedRange is AnalyticsTimeRange.Custom,
+                    onClick = onOpenCustomRangePicker,
+                    label = { Text("Personalizado") },
+                )
+            }
+        }
+        Text(
+            text = rangeSubtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * Material 3 Combo Chart:
+ * - Grouped vertical bars for Income (tertiary) and Expense (error)
+ * - Overlaid Net Trend polyline + circular data nodes (primary)
+ * - Reference zero baseline when negative net values are present
+ */
+@Composable
+private fun ComboTrendChartCard(
+    items: List<ComboChartPoint>,
+    currencyCode: String,
 ) {
     val incomeColor = MaterialTheme.colorScheme.tertiary
     val expenseColor = MaterialTheme.colorScheme.error
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
-    val maxValue = items.maxOfOrNull { maxOf(it.incomeCents, it.expenseCents) }?.coerceAtLeast(1L) ?: 1L
+    val trendLineColor = MaterialTheme.colorScheme.primary
+    val nodeInnerColor = MaterialTheme.colorScheme.surface
+    val gridColor = MaterialTheme.colorScheme.outlineVariant
+
+    val maxBarCents = items.maxOfOrNull { maxOf(it.incomeCents, it.expenseCents) } ?: 0L
+    val minNetCents = items.minOfOrNull { it.netCents }?.coerceAtMost(0L) ?: 0L
+    val maxNetCents = items.maxOfOrNull { it.netCents }?.coerceAtLeast(0L) ?: 0L
+    val topScaleCents = maxOf(maxBarCents, maxNetCents, 100L)
+    val bottomScaleCents = minNetCents // <= 0L
+    val totalSpanCents = (topScaleCents - bottomScaleCents).coerceAtLeast(1L)
 
     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            Text(
+                text = "Combo: Ingresos, Gastos y Tendencia",
+                style = MaterialTheme.typography.titleMedium,
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LegendDot(color = incomeColor, label = "Ingresos")
+                LegendDot(color = expenseColor, label = "Gastos")
+                LegendDot(color = trendLineColor, label = "Tendencia neta")
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Evolución mensual (6 meses)",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = "Máx: ${MoneyFormatter.formatCents(topScaleCents, currencyCode)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LegendDot(color = incomeColor, label = "Ing.")
-                    LegendDot(color = expenseColor, label = "Gas.")
+                if (bottomScaleCents < 0L) {
+                    Text(
+                        text = "Mín neto: ${MoneyFormatter.formatCents(bottomScaleCents, currencyCode)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
             }
 
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(148.dp),
+                    .height(180.dp),
             ) {
-                val count = items.size.coerceAtLeast(1)
+                if (items.isEmpty()) return@Canvas
+
+                val verticalPadding = 10.dp.toPx()
+                val drawableHeight = (size.height - verticalPadding * 2f).coerceAtLeast(1f)
+                val zeroY = verticalPadding + drawableHeight * (topScaleCents.toDouble() / totalSpanCents.toDouble()).toFloat()
+
+                // Horizontal top & zero reference lines
+                val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
+                drawLine(
+                    color = gridColor,
+                    start = Offset(0f, verticalPadding),
+                    end = Offset(size.width, verticalPadding),
+                    strokeWidth = 1.dp.toPx(),
+                    pathEffect = dashEffect,
+                )
+                drawLine(
+                    color = gridColor,
+                    start = Offset(0f, zeroY),
+                    end = Offset(size.width, zeroY),
+                    strokeWidth = 1.25.dp.toPx(),
+                )
+
+                val count = items.size
                 val groupWidth = size.width / count
-                val barWidth = (groupWidth * 0.28f).coerceAtMost(28.dp.toPx())
-                val gap = 4.dp.toPx()
-                val corner = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                val barWidth = (groupWidth * 0.28f).coerceIn(4.dp.toPx(), 24.dp.toPx())
+                val gap = (groupWidth * 0.06f).coerceIn(2.dp.toPx(), 5.dp.toPx())
+                val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
 
-                items.forEachIndexed { index, month ->
+                val trendPoints = mutableListOf<Offset>()
+
+                items.forEachIndexed { index, point ->
                     val centerX = index * groupWidth + groupWidth / 2f
-                    val incomeRatio = (month.incomeCents.toDouble() / maxValue.toDouble()).toFloat()
-                    val expenseRatio = (month.expenseCents.toDouble() / maxValue.toDouble()).toFloat()
 
-                    val incomeHeight = (size.height * incomeRatio).coerceAtLeast(
-                        if (month.incomeCents > 0L) 6.dp.toPx() else 2.dp.toPx(),
-                    )
-                    val expenseHeight = (size.height * expenseRatio).coerceAtLeast(
-                        if (month.expenseCents > 0L) 6.dp.toPx() else 2.dp.toPx(),
-                    )
+                    val incomeH = (drawableHeight * (point.incomeCents.toDouble() / totalSpanCents.toDouble())).toFloat()
+                    val expenseH = (drawableHeight * (point.expenseCents.toDouble() / totalSpanCents.toDouble())).toFloat()
 
-                    // Background track bars
-                    drawRoundRect(
-                        color = trackColor,
-                        topLeft = Offset(centerX - barWidth - gap / 2f, 0f),
-                        size = Size(barWidth, size.height),
-                        cornerRadius = corner,
-                    )
-                    drawRoundRect(
-                        color = trackColor,
-                        topLeft = Offset(centerX + gap / 2f, 0f),
-                        size = Size(barWidth, size.height),
-                        cornerRadius = corner,
-                    )
+                    if (point.incomeCents > 0L) {
+                        val h = incomeH.coerceAtLeast(3.dp.toPx())
+                        drawRoundRect(
+                            color = incomeColor.copy(alpha = 0.82f),
+                            topLeft = Offset(centerX - barWidth - gap / 2f, zeroY - h),
+                            size = Size(barWidth, h),
+                            cornerRadius = corner,
+                        )
+                    }
+                    if (point.expenseCents > 0L) {
+                        val h = expenseH.coerceAtLeast(3.dp.toPx())
+                        drawRoundRect(
+                            color = expenseColor.copy(alpha = 0.82f),
+                            topLeft = Offset(centerX + gap / 2f, zeroY - h),
+                            size = Size(barWidth, h),
+                            cornerRadius = corner,
+                        )
+                    }
 
-                    // Income bar
-                    drawRoundRect(
-                        color = incomeColor,
-                        topLeft = Offset(centerX - barWidth - gap / 2f, size.height - incomeHeight),
-                        size = Size(barWidth, incomeHeight),
-                        cornerRadius = corner,
+                    val netOffsetY = (drawableHeight * (abs(point.netCents).toDouble() / totalSpanCents.toDouble())).toFloat()
+                    val pointY = if (point.netCents >= 0L) zeroY - netOffsetY else zeroY + netOffsetY
+                    trendPoints.add(Offset(centerX, pointY.coerceIn(verticalPadding, size.height - verticalPadding)))
+                }
+
+                // Overlaid Net Trend polyline
+                if (trendPoints.size >= 2) {
+                    val path = Path().apply {
+                        moveTo(trendPoints.first().x, trendPoints.first().y)
+                        for (i in 1 until trendPoints.size) {
+                            lineTo(trendPoints[i].x, trendPoints[i].y)
+                        }
+                    }
+                    drawPath(
+                        path = path,
+                        color = trendLineColor,
+                        style = Stroke(
+                            width = 2.5.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round,
+                        ),
                     )
-                    // Expense bar
-                    drawRoundRect(
-                        color = expenseColor,
-                        topLeft = Offset(centerX + gap / 2f, size.height - expenseHeight),
-                        size = Size(barWidth, expenseHeight),
-                        cornerRadius = corner,
-                    )
+                }
+
+                // Data point nodes
+                val outerRadius = 4.dp.toPx()
+                val innerRadius = 2.dp.toPx()
+                trendPoints.forEach { pt ->
+                    drawCircle(color = trendLineColor, radius = outerRadius, center = pt)
+                    drawCircle(color = nodeInnerColor, radius = innerRadius, center = pt)
                 }
             }
 
+            // X-axis bucket labels (skip alternate labels when > 8 buckets so text never collides)
+            val step = when {
+                items.size > 10 -> 2
+                else -> 1
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceAround,
             ) {
-                items.forEach { month ->
+                items.forEachIndexed { index, point ->
+                    val show = index % step == 0 || index == items.lastIndex
                     Text(
-                        text = month.monthLabel,
+                        text = if (show) point.label else "",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CustomDateRangePickerDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (startDate: LocalDate, endDate: LocalDate) -> Unit,
+) {
+    val pickerState = rememberDateRangePickerState()
+    val startMillis = pickerState.selectedStartDateMillis
+    val endMillis = pickerState.selectedEndDateMillis
+    val canConfirm = startMillis != null && endMillis != null
+
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val s = startMillis ?: return@TextButton
+                    val e = endMillis ?: return@TextButton
+                    val startDate = Instant.ofEpochMilli(s).atZone(ZoneOffset.UTC).toLocalDate()
+                    val endDate = Instant.ofEpochMilli(e).atZone(ZoneOffset.UTC).toLocalDate()
+                    onConfirm(startDate, endDate)
+                },
+                enabled = canConfirm,
+            ) {
+                Text("Aplicar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        },
+    ) {
+        DateRangePicker(
+            state = pickerState,
+            title = {
+                Text(
+                    text = "Selecciona rango personalizado",
+                    modifier = Modifier.padding(start = 24.dp, top = 16.dp, end = 12.dp),
+                )
+            },
+            modifier = Modifier.height(460.dp),
+        )
     }
 }
 
@@ -416,6 +639,13 @@ private fun AnalyticsShimmerPlaceholder(modifier: Modifier = Modifier) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(brush),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
                 .height(110.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(brush),
@@ -423,18 +653,9 @@ private fun AnalyticsShimmerPlaceholder(modifier: Modifier = Modifier) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(210.dp)
+                .height(220.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(brush),
         )
-        repeat(2) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(68.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(brush),
-            )
-        }
     }
 }

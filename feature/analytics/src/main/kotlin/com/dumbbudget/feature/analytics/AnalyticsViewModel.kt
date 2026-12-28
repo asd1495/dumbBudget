@@ -11,14 +11,18 @@ import com.dumbbudget.core.model.CreditCard
 import com.dumbbudget.core.model.Transaction
 import com.dumbbudget.core.model.TransactionType
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import javax.inject.Inject
 
@@ -30,17 +34,21 @@ class AnalyticsViewModel @Inject constructor(
     userPreferencesRepository: UserPreferencesRepository,
 ) : ViewModel() {
 
+    private val selectedRange = MutableStateFlow<AnalyticsTimeRange>(AnalyticsTimeRange.SixMonths)
+
     val uiState: StateFlow<AnalyticsUiState> = combine(
         transactionRepository.observeAll(),
         categoryRepository.observeAll(),
         creditCardRepository.observeActiveCards(),
         userPreferencesRepository.observePreferences(),
-    ) { transactions, categories, cards, prefs ->
+        selectedRange,
+    ) { transactions, categories, cards, prefs, range ->
         buildAnalyticsState(
             transactions = transactions,
             categories = categories,
             cards = cards,
             currencyCode = prefs.defaultCurrencyCode,
+            timeRange = range,
         ) as AnalyticsUiState
     }
         .catch { emit(AnalyticsUiState.Error(it)) }
@@ -50,33 +58,56 @@ class AnalyticsViewModel @Inject constructor(
             initialValue = AnalyticsUiState.Loading,
         )
 
+    fun onTimeRangeSelected(range: AnalyticsTimeRange) {
+        selectedRange.value = range
+    }
+
+    fun onCustomRangeSelected(startDate: LocalDate, endDate: LocalDate) {
+        val (safeStart, safeEnd) = if (endDate.isBefore(startDate)) {
+            endDate to startDate
+        } else {
+            startDate to endDate
+        }
+        selectedRange.value = AnalyticsTimeRange.Custom(safeStart, safeEnd)
+    }
+
     companion object {
-        private const val MONTHLY_WINDOW_SIZE = 6
+        private const val DAILY_BUCKET_MAX_DAYS = 14L
+        private const val WEEKLY_BUCKET_MAX_DAYS = 90L
 
         internal fun buildAnalyticsState(
             transactions: List<Transaction>,
             categories: List<Category>,
             cards: List<CreditCard>,
             currencyCode: String,
-            currentMonth: YearMonth = YearMonth.now(),
+            timeRange: AnalyticsTimeRange = AnalyticsTimeRange.SixMonths,
+            referenceDate: LocalDate = LocalDate.now(),
             zoneId: ZoneId = ZoneId.systemDefault(),
             locale: Locale = Locale.getDefault(),
         ): AnalyticsUiState.Success {
             val categoriesById = categories.associateBy { it.id }
+            val (startDate, endDate) = resolveDateBounds(timeRange, referenceDate)
 
-            val totalIncome = transactions
-                .filter { it.type == TransactionType.INCOME }
-                .sumOf { it.amountCents }
-            val totalExpense = transactions
-                .filter { it.type == TransactionType.EXPENSE }
-                .sumOf { it.amountCents }
+            val transactionsWithDates = transactions.map { tx ->
+                tx to tx.occurredAt.atZone(zoneId).toLocalDate()
+            }
+            val filtered = transactionsWithDates.filter { (_, txDate) ->
+                !txDate.isBefore(startDate) && !txDate.isAfter(endDate)
+            }
 
-            // 1. Expense breakdown by category
-            val expenseByCategory = transactions
-                .filter { it.type == TransactionType.EXPENSE }
-                .groupBy { it.categoryId }
-                .map { (catId, txs) ->
-                    val amount = txs.sumOf { it.amountCents }
+            val totalIncome = filtered
+                .filter { (tx, _) -> tx.type == TransactionType.INCOME }
+                .sumOf { (tx, _) -> tx.amountCents }
+            val totalExpense = filtered
+                .filter { (tx, _) -> tx.type == TransactionType.EXPENSE }
+                .sumOf { (tx, _) -> tx.amountCents }
+
+            // 1. Expense breakdown by category within the selected time range
+            val expenseByCategory = filtered
+                .filter { (tx, _) -> tx.type == TransactionType.EXPENSE }
+                .groupBy { (tx, _) -> tx.categoryId }
+                .map { (catId, items) ->
+                    val amount = items.sumOf { (tx, _) -> tx.amountCents }
                     val share = if (totalExpense <= 0L) {
                         0f
                     } else {
@@ -91,32 +122,16 @@ class AnalyticsViewModel @Inject constructor(
                 }
                 .sortedByDescending { it.amountCents }
 
-            // 2. Last 6 months income vs expense evolution
-            val months = (MONTHLY_WINDOW_SIZE - 1 downTo 0).map { offset ->
-                currentMonth.minusMonths(offset.toLong())
-            }
-            val txByMonth = transactions.groupBy { tx ->
-                YearMonth.from(tx.occurredAt.atZone(zoneId).toLocalDate())
-            }
-            val monthlyEvolution = months.map { ym ->
-                val monthTxs = txByMonth[ym].orEmpty()
-                val income = monthTxs
-                    .filter { it.type == TransactionType.INCOME }
-                    .sumOf { it.amountCents }
-                val expense = monthTxs
-                    .filter { it.type == TransactionType.EXPENSE }
-                    .sumOf { it.amountCents }
-                MonthlyFlowItem(
-                    monthKey = ym.toString(),
-                    monthLabel = ym.month.getDisplayName(TextStyle.SHORT, locale)
-                        .replace(".", "")
-                        .replaceFirstChar { it.uppercase(locale) },
-                    incomeCents = income,
-                    expenseCents = expense,
-                )
-            }
+            // 2. Combo chart buckets (Income bars, Expense bars, Net Trend line)
+            val comboSeries = buildComboSeries(
+                timeRange = timeRange,
+                startDate = startDate,
+                endDate = endDate,
+                filteredTransactions = filtered,
+                locale = locale,
+            )
 
-            // 3. Credit card utilization metrics
+            // 3. Credit card utilization (live current snapshot)
             val cardUtilizations = cards.map { card ->
                 CardUtilizationItem(
                     cardId = card.id,
@@ -135,16 +150,191 @@ class AnalyticsViewModel @Inject constructor(
                 (totalCardDebt.toDouble() / totalCardLimit.toDouble()).toFloat().coerceIn(0f, 1f)
             }
 
+            val subtitleFormatter = DateTimeFormatter.ofPattern("dd MMM yyyy", locale)
+            val rangeSubtitle = "${startDate.format(subtitleFormatter)} – ${endDate.format(subtitleFormatter)}"
+
             return AnalyticsUiState.Success(
                 currencyCode = currencyCode,
+                selectedRange = timeRange,
+                rangeSubtitle = rangeSubtitle,
                 totalIncomeCents = totalIncome,
                 totalExpenseCents = totalExpense,
                 netFlowCents = totalIncome - totalExpense,
                 categoryBreakdown = expenseByCategory,
-                monthlyEvolution = monthlyEvolution,
+                comboSeries = comboSeries,
                 cardUtilizations = cardUtilizations,
                 overallCreditUtilization = overallUtilization,
             )
+        }
+
+        private fun resolveDateBounds(
+            timeRange: AnalyticsTimeRange,
+            referenceDate: LocalDate,
+        ): Pair<LocalDate, LocalDate> {
+            val currentMonth = YearMonth.from(referenceDate)
+            return when (timeRange) {
+                AnalyticsTimeRange.OneWeek -> referenceDate.minusDays(6) to referenceDate
+                AnalyticsTimeRange.ThreeMonths -> currentMonth.minusMonths(2).atDay(1) to referenceDate
+                AnalyticsTimeRange.SixMonths -> currentMonth.minusMonths(5).atDay(1) to referenceDate
+                AnalyticsTimeRange.OneYear -> currentMonth.minusMonths(11).atDay(1) to referenceDate
+                is AnalyticsTimeRange.Custom -> timeRange.startDate to timeRange.endDate
+            }
+        }
+
+        private fun buildComboSeries(
+            timeRange: AnalyticsTimeRange,
+            startDate: LocalDate,
+            endDate: LocalDate,
+            filteredTransactions: List<Pair<Transaction, LocalDate>>,
+            locale: Locale,
+        ): List<ComboChartPoint> = when (timeRange) {
+            AnalyticsTimeRange.OneWeek -> buildDailySeries(
+                startDate = startDate,
+                endDate = endDate,
+                filtered = filteredTransactions,
+                useWeekdayLabel = true,
+                locale = locale,
+            )
+
+            AnalyticsTimeRange.ThreeMonths,
+            AnalyticsTimeRange.SixMonths,
+            AnalyticsTimeRange.OneYear,
+            -> buildMonthlySeries(
+                startMonth = YearMonth.from(startDate),
+                endMonth = YearMonth.from(endDate),
+                filtered = filteredTransactions,
+                compactLabel = timeRange == AnalyticsTimeRange.OneYear,
+                locale = locale,
+            )
+
+            is AnalyticsTimeRange.Custom -> {
+                val spanDays = ChronoUnit.DAYS.between(startDate, endDate) + 1L
+                when {
+                    spanDays <= DAILY_BUCKET_MAX_DAYS -> buildDailySeries(
+                        startDate = startDate,
+                        endDate = endDate,
+                        filtered = filteredTransactions,
+                        useWeekdayLabel = false,
+                        locale = locale,
+                    )
+
+                    spanDays <= WEEKLY_BUCKET_MAX_DAYS -> buildWeeklySeries(
+                        startDate = startDate,
+                        endDate = endDate,
+                        filtered = filteredTransactions,
+                        locale = locale,
+                    )
+
+                    else -> buildMonthlySeries(
+                        startMonth = YearMonth.from(startDate),
+                        endMonth = YearMonth.from(endDate),
+                        filtered = filteredTransactions,
+                        compactLabel = ChronoUnit.MONTHS.between(
+                            YearMonth.from(startDate),
+                            YearMonth.from(endDate),
+                        ) >= 8L,
+                        locale = locale,
+                    )
+                }
+            }
+        }
+
+        private fun buildDailySeries(
+            startDate: LocalDate,
+            endDate: LocalDate,
+            filtered: List<Pair<Transaction, LocalDate>>,
+            useWeekdayLabel: Boolean,
+            locale: Locale,
+        ): List<ComboChartPoint> {
+            val byDate = filtered.groupBy { (_, date) -> date }
+            val dayFormatter = DateTimeFormatter.ofPattern("dd/MM", locale)
+            val result = mutableListOf<ComboChartPoint>()
+            var cursor = startDate
+            while (!cursor.isAfter(endDate)) {
+                val dayItems = byDate[cursor].orEmpty()
+                val income = dayItems.filter { it.first.type == TransactionType.INCOME }.sumOf { it.first.amountCents }
+                val expense = dayItems.filter { it.first.type == TransactionType.EXPENSE }.sumOf { it.first.amountCents }
+                val label = if (useWeekdayLabel) {
+                    cursor.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
+                        .replace(".", "")
+                        .replaceFirstChar { it.uppercase(locale) }
+                } else {
+                    cursor.format(dayFormatter)
+                }
+                result.add(
+                    ComboChartPoint(
+                        key = cursor.toString(),
+                        label = label,
+                        incomeCents = income,
+                        expenseCents = expense,
+                        netCents = income - expense,
+                    ),
+                )
+                cursor = cursor.plusDays(1)
+            }
+            return result
+        }
+
+        private fun buildWeeklySeries(
+            startDate: LocalDate,
+            endDate: LocalDate,
+            filtered: List<Pair<Transaction, LocalDate>>,
+            locale: Locale,
+        ): List<ComboChartPoint> {
+            val labelFormatter = DateTimeFormatter.ofPattern("dd/MM", locale)
+            val result = mutableListOf<ComboChartPoint>()
+            var bucketStart = startDate
+            while (!bucketStart.isAfter(endDate)) {
+                val bucketEnd = minOf(bucketStart.plusDays(6), endDate)
+                val items = filtered.filter { (_, date) ->
+                    !date.isBefore(bucketStart) && !date.isAfter(bucketEnd)
+                }
+                val income = items.filter { it.first.type == TransactionType.INCOME }.sumOf { it.first.amountCents }
+                val expense = items.filter { it.first.type == TransactionType.EXPENSE }.sumOf { it.first.amountCents }
+                result.add(
+                    ComboChartPoint(
+                        key = "${bucketStart}_$bucketEnd",
+                        label = bucketStart.format(labelFormatter),
+                        incomeCents = income,
+                        expenseCents = expense,
+                        netCents = income - expense,
+                    ),
+                )
+                bucketStart = bucketStart.plusDays(7)
+            }
+            return result
+        }
+
+        private fun buildMonthlySeries(
+            startMonth: YearMonth,
+            endMonth: YearMonth,
+            filtered: List<Pair<Transaction, LocalDate>>,
+            compactLabel: Boolean,
+            locale: Locale,
+        ): List<ComboChartPoint> {
+            val byMonth = filtered.groupBy { (_, date) -> YearMonth.from(date) }
+            val result = mutableListOf<ComboChartPoint>()
+            var cursor = startMonth
+            while (!cursor.isAfter(endMonth)) {
+                val items = byMonth[cursor].orEmpty()
+                val income = items.filter { it.first.type == TransactionType.INCOME }.sumOf { it.first.amountCents }
+                val expense = items.filter { it.first.type == TransactionType.EXPENSE }.sumOf { it.first.amountCents }
+                val style = if (compactLabel) TextStyle.NARROW else TextStyle.SHORT
+                val label = cursor.month.getDisplayName(style, locale)
+                    .replace(".", "")
+                    .replaceFirstChar { it.uppercase(locale) }
+                result.add(
+                    ComboChartPoint(
+                        key = cursor.toString(),
+                        label = label,
+                        incomeCents = income,
+                        expenseCents = expense,
+                        netCents = income - expense,
+                    ),
+                )
+                cursor = cursor.plusMonths(1)
+            }
+            return result
         }
     }
 }
