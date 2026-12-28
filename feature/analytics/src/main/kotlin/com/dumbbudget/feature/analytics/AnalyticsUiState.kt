@@ -1,5 +1,6 @@
 package com.dumbbudget.feature.analytics
 
+import com.dumbbudget.core.ai.SpendingInsightResult
 import java.time.LocalDate
 
 sealed interface AnalyticsTimeRange {
@@ -54,6 +55,9 @@ sealed interface AnalyticsUiState {
         val comboSeries: List<ComboChartPoint>,
         val cardUtilizations: List<CardUtilizationItem>,
         val overallCreditUtilization: Float,
+        val isLocalSlmAvailable: Boolean = false,
+        val aiInsight: SpendingInsightResult? = null,
+        val isGeneratingAiInsight: Boolean = false,
     ) : AnalyticsUiState
 
     data class Error(val throwable: Throwable) : AnalyticsUiState

@@ -2,6 +2,9 @@ package com.dumbbudget.feature.analytics
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.dumbbudget.core.ai.SpendingInsightGenerator
+import com.dumbbudget.core.ai.SpendingInsightInput
+import com.dumbbudget.core.ai.SpendingInsightResult
 import com.dumbbudget.core.database.repository.CategoryRepository
 import com.dumbbudget.core.database.repository.CreditCardRepository
 import com.dumbbudget.core.database.repository.TransactionRepository
@@ -17,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -32,23 +36,44 @@ class AnalyticsViewModel @Inject constructor(
     categoryRepository: CategoryRepository,
     creditCardRepository: CreditCardRepository,
     userPreferencesRepository: UserPreferencesRepository,
+    private val spendingInsightGenerator: SpendingInsightGenerator,
 ) : ViewModel() {
 
     private val selectedRange = MutableStateFlow<AnalyticsTimeRange>(AnalyticsTimeRange.SixMonths)
+    private val aiInsight = MutableStateFlow<SpendingInsightResult?>(null)
+    private val isGeneratingAiInsight = MutableStateFlow(false)
 
-    val uiState: StateFlow<AnalyticsUiState> = combine(
+    private val dataSnapshot = combine(
         transactionRepository.observeAll(),
         categoryRepository.observeAll(),
         creditCardRepository.observeActiveCards(),
         userPreferencesRepository.observePreferences(),
-        selectedRange,
-    ) { transactions, categories, cards, prefs, range ->
-        buildAnalyticsState(
+    ) { transactions, categories, cards, prefs ->
+        AnalyticsDataSnapshot(
             transactions = transactions,
             categories = categories,
             cards = cards,
             currencyCode = prefs.defaultCurrencyCode,
+            isLocalSlmInstalled = prefs.isLocalSlmInstalled,
+        )
+    }
+
+    val uiState: StateFlow<AnalyticsUiState> = combine(
+        dataSnapshot,
+        selectedRange,
+        aiInsight,
+        isGeneratingAiInsight,
+    ) { snapshot, range, insight, generating ->
+        buildAnalyticsState(
+            transactions = snapshot.transactions,
+            categories = snapshot.categories,
+            cards = snapshot.cards,
+            currencyCode = snapshot.currencyCode,
             timeRange = range,
+        ).copy(
+            isLocalSlmAvailable = snapshot.isLocalSlmInstalled,
+            aiInsight = insight,
+            isGeneratingAiInsight = generating,
         ) as AnalyticsUiState
     }
         .catch { emit(AnalyticsUiState.Error(it)) }
@@ -60,6 +85,7 @@ class AnalyticsViewModel @Inject constructor(
 
     fun onTimeRangeSelected(range: AnalyticsTimeRange) {
         selectedRange.value = range
+        aiInsight.value = null
     }
 
     fun onCustomRangeSelected(startDate: LocalDate, endDate: LocalDate) {
@@ -69,6 +95,31 @@ class AnalyticsViewModel @Inject constructor(
             startDate to endDate
         }
         selectedRange.value = AnalyticsTimeRange.Custom(safeStart, safeEnd)
+        aiInsight.value = null
+    }
+
+    fun generateLocalAiInsight() {
+        val current = uiState.value as? AnalyticsUiState.Success ?: return
+        if (isGeneratingAiInsight.value) return
+
+        viewModelScope.launch {
+            isGeneratingAiInsight.value = true
+            try {
+                aiInsight.value = spendingInsightGenerator.generateInsight(
+                    SpendingInsightInput(
+                        rangeSubtitle = current.rangeSubtitle,
+                        currencyCode = current.currencyCode,
+                        totalIncomeCents = current.totalIncomeCents,
+                        totalExpenseCents = current.totalExpenseCents,
+                        netFlowCents = current.netFlowCents,
+                        topCategoryShares = current.categoryBreakdown.map { it.categoryName to it.shareRatio },
+                        overallCreditUtilization = current.overallCreditUtilization,
+                    ),
+                )
+            } finally {
+                isGeneratingAiInsight.value = false
+            }
+        }
     }
 
     companion object {
@@ -338,3 +389,11 @@ class AnalyticsViewModel @Inject constructor(
         }
     }
 }
+
+private data class AnalyticsDataSnapshot(
+    val transactions: List<Transaction>,
+    val categories: List<Category>,
+    val cards: List<CreditCard>,
+    val currencyCode: String,
+    val isLocalSlmInstalled: Boolean,
+)

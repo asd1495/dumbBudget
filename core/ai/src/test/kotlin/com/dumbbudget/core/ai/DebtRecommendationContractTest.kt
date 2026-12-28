@@ -8,7 +8,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.InputStream
 
 class DebtRecommendationContractTest {
 
@@ -102,20 +101,29 @@ class DebtRecommendationContractTest {
     }
 
     @Test
-    fun `localDebtStrategyNarrator runs off main thread and produces mathematically verified JSON`() = runTest {
+    fun `localDebtStrategyNarrator runs local SLM engine and enforces exact Kotlin cent math`() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        val fakeSlmManager = object : LocalSlmManager {
-            override fun getInstalledModelInfo(): LocalSlmModelInfo =
-                LocalSlmModelInfo("phi-local.gguf", 1024L)
+        val expectedJson = DebtRecommendationJsonContract.serialize(deterministicPlan)
+        val fakeEngine = object : LocalSlmEngine {
+            override fun isGgufModelReady(): Boolean = true
+            override suspend fun generate(
+                scope: LocalAiTaskScope,
+                userPrompt: String,
+                maxTokens: Int,
+            ): Result<SlmInferenceOutput> = Result.success(
+                SlmInferenceOutput(
+                    rawText = expectedJson,
+                    tokensGenerated = 64,
+                    tokensPerSecond = 18.5f,
+                    generateTimeMs = 1200L,
+                    modelFileName = "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+                ),
+            )
 
-            override suspend fun importLocalModel(
-                fileName: String,
-                inputStream: InputStream,
-            ): Result<LocalSlmModelInfo> = Result.success(getInstalledModelInfo())
-
-            override suspend fun deleteInstalledModel(): Boolean = true
+            override fun releaseModel() = Unit
+            override fun close() = Unit
         }
-        val narrator = LocalDebtStrategyNarrator(fakeSlmManager, dispatcher)
+        val narrator = LocalDebtStrategyNarrator(fakeEngine, dispatcher)
 
         val prompt = narrator.buildAnonymizedPrompt(deterministicPlan)
         assertTrue(prompt.contains("avalancha"))
@@ -124,6 +132,8 @@ class DebtRecommendationContractTest {
 
         val result = narrator.narrate(deterministicPlan, currencyCode = "MXN")
         assertTrue(result.usedLocalSlm)
+        assertEquals(GuardrailVerdict.APPROVED, result.guardrailVerdict)
+        assertEquals(18.5f, result.tokensPerSecond)
         assertTrue(DebtRecommendationJsonContract.parseAndValidate(result.verifiedJson, deterministicPlan).isSuccess)
     }
 }

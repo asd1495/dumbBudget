@@ -12,21 +12,28 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -72,6 +79,7 @@ fun AnalyticsRoute(
         uiState = uiState,
         onTimeRangeSelected = viewModel::onTimeRangeSelected,
         onOpenCustomRangePicker = { showCustomRangeDialog = true },
+        onGenerateAiInsightClick = viewModel::generateLocalAiInsight,
         modifier = modifier,
     )
 
@@ -91,6 +99,7 @@ fun AnalyticsScreen(
     uiState: AnalyticsUiState,
     onTimeRangeSelected: (AnalyticsTimeRange) -> Unit,
     onOpenCustomRangePicker: () -> Unit,
+    onGenerateAiInsightClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     when (uiState) {
@@ -163,6 +172,76 @@ fun AnalyticsScreen(
                         items = uiState.comboSeries,
                         currencyCode = uiState.currencyCode,
                     )
+                }
+
+                if (uiState.isLocalSlmAvailable) {
+                    item(key = "local_slm_insight_card") {
+                        ElevatedCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.elevatedCardColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            ),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Resumen con IA local (SLM)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                }
+
+                                FilledTonalButton(
+                                    onClick = onGenerateAiInsightClick,
+                                    enabled = !uiState.isGeneratingAiInsight,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        if (uiState.isGeneratingAiInsight) {
+                                            "Generando análisis en tu dispositivo..."
+                                        } else {
+                                            "Analizar periodo con IA local"
+                                        },
+                                    )
+                                }
+
+                                uiState.aiInsight?.let { insight ->
+                                    Text(
+                                        text = insight.text,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                    Text(
+                                        text = insight.guardrailNote,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                                    )
+                                    if (insight.tokensPerSecond != null && insight.generateTimeMs != null) {
+                                        Text(
+                                            text = String.format(
+                                                java.util.Locale.US,
+                                                "%.1f tok/s · %d ms · %s",
+                                                insight.tokensPerSecond,
+                                                insight.generateTimeMs,
+                                                insight.modelFileName.orEmpty(),
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 item(key = "category_header") {

@@ -1,8 +1,10 @@
 package com.dumbbudget.feature.settings
 
+import com.dumbbudget.core.ai.LocalAiGuardrails
 import com.dumbbudget.core.ai.LocalSlmCatalog
 import com.dumbbudget.core.ai.SlmCatalogModel
 import com.dumbbudget.core.ai.SlmDownloadState
+import com.dumbbudget.core.ai.SpendingInsightResult
 
 data class SettingsUiState(
     val amoledPureBlackEnabled: Boolean = false,
@@ -14,6 +16,9 @@ data class SettingsUiState(
     val installedSlmSizeBytes: Long? = null,
     val availableSlmModels: List<SlmCatalogModel> = LocalSlmCatalog.models,
     val slmDownloadState: SlmDownloadState = SlmDownloadState.Idle,
+    val guardrailRules: List<String> = LocalAiGuardrails.policyRulesSummary,
+    val slmTestOutput: SpendingInsightResult? = null,
+    val isRunningSlmTest: Boolean = false,
     val aiStatusMessage: String? = null,
     val isBackupBusy: Boolean = false,
     val backupStatusMessage: String? = null,

@@ -2,12 +2,16 @@ package com.dumbbudget.feature.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.dumbbudget.core.ai.LocalAiGuardrails
 import com.dumbbudget.core.ai.LocalSlmCatalog
 import com.dumbbudget.core.ai.LocalSlmDownloader
+import com.dumbbudget.core.ai.LocalSlmEngine
 import com.dumbbudget.core.ai.LocalSlmManager
 import com.dumbbudget.core.ai.LocalSlmModelInfo
 import com.dumbbudget.core.ai.SlmCatalogModel
 import com.dumbbudget.core.ai.SlmDownloadState
+import com.dumbbudget.core.ai.SpendingInsightGenerator
+import com.dumbbudget.core.ai.SpendingInsightResult
 import com.dumbbudget.core.ai.TransactionClassifier
 import com.dumbbudget.core.database.backup.EncryptedBackupManager
 import com.dumbbudget.core.database.repository.UserPreferencesRepository
@@ -28,6 +32,8 @@ class SettingsViewModel @Inject constructor(
     private val userPreferencesRepository: UserPreferencesRepository,
     private val localSlmManager: LocalSlmManager,
     private val localSlmDownloader: LocalSlmDownloader,
+    private val localSlmEngine: LocalSlmEngine,
+    private val spendingInsightGenerator: SpendingInsightGenerator,
     private val transactionClassifier: TransactionClassifier,
     private val encryptedBackupManager: EncryptedBackupManager,
 ) : ViewModel() {
@@ -37,6 +43,8 @@ class SettingsViewModel @Inject constructor(
     )
     private val slmDownloadState = MutableStateFlow<SlmDownloadState>(SlmDownloadState.Idle)
     private val aiStatusMessage = MutableStateFlow<String?>(null)
+    private val slmTestOutput = MutableStateFlow<SpendingInsightResult?>(null)
+    private val isRunningSlmTest = MutableStateFlow(false)
     private val isBackupBusy = MutableStateFlow(false)
     private val backupStatusMessage = MutableStateFlow<String?>(null)
     private var activeDownloadJob: Job? = null
@@ -45,8 +53,16 @@ class SettingsViewModel @Inject constructor(
         installedModelInfo,
         slmDownloadState,
         aiStatusMessage,
-    ) { modelInfo, downloadState, aiStatus ->
-        Triple(modelInfo, downloadState, aiStatus)
+        slmTestOutput,
+        isRunningSlmTest,
+    ) { modelInfo, downloadState, aiStatus, testOutput, runningTest ->
+        AiPanelSnapshot(
+            modelInfo = modelInfo,
+            downloadState = downloadState,
+            aiStatus = aiStatus,
+            testOutput = testOutput,
+            runningTest = runningTest,
+        )
     }
 
     private val backupState = combine(isBackupBusy, backupStatusMessage) { busy, message ->
@@ -57,18 +73,21 @@ class SettingsViewModel @Inject constructor(
         userPreferencesRepository.observePreferences(),
         aiPanelState,
         backupState,
-    ) { prefs, (modelInfo, downloadState, aiStatus), (backupBusy, backupStatus) ->
+    ) { prefs, aiPanel, (backupBusy, backupStatus) ->
         SettingsUiState(
             amoledPureBlackEnabled = prefs.amoledPureBlackEnabled,
             defaultCurrencyCode = prefs.defaultCurrencyCode,
             isDatabaseEncrypted = true,
             isOfflineOnlyMode = true,
-            isLocalSlmInstalled = prefs.isLocalSlmInstalled || modelInfo != null,
-            installedSlmFileName = modelInfo?.fileName,
-            installedSlmSizeBytes = modelInfo?.sizeBytes,
+            isLocalSlmInstalled = prefs.isLocalSlmInstalled || aiPanel.modelInfo != null,
+            installedSlmFileName = aiPanel.modelInfo?.fileName,
+            installedSlmSizeBytes = aiPanel.modelInfo?.sizeBytes,
             availableSlmModels = LocalSlmCatalog.models,
-            slmDownloadState = downloadState,
-            aiStatusMessage = aiStatus,
+            slmDownloadState = aiPanel.downloadState,
+            guardrailRules = LocalAiGuardrails.policyRulesSummary,
+            slmTestOutput = aiPanel.testOutput,
+            isRunningSlmTest = aiPanel.runningTest,
+            aiStatusMessage = aiPanel.aiStatus,
             isBackupBusy = backupBusy,
             backupStatusMessage = backupStatus,
         )
@@ -93,11 +112,26 @@ class SettingsViewModel @Inject constructor(
 
     fun releaseClassifierMemory() {
         transactionClassifier.releaseSession()
-        aiStatusMessage.value = "Sesión ONNX liberada de memoria RAM."
+        localSlmEngine.releaseModel()
+        aiStatusMessage.value = "Memoria RAM de ONNX y SLM local liberada."
+    }
+
+    fun runLocalSlmSelfTest() {
+        if (isRunningSlmTest.value) return
+        viewModelScope.launch {
+            isRunningSlmTest.value = true
+            try {
+                slmTestOutput.value = spendingInsightGenerator.runDiagnosticSelfTest()
+            } finally {
+                isRunningSlmTest.value = false
+            }
+        }
     }
 
     fun downloadCatalogSlmModel(model: SlmCatalogModel) {
         activeDownloadJob?.cancel()
+        localSlmEngine.releaseModel()
+        slmTestOutput.value = null
         aiStatusMessage.value = null
         activeDownloadJob = viewModelScope.launch {
             localSlmDownloader.downloadModel(model).collect { state ->
@@ -129,6 +163,8 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun importLocalSlmModel(fileName: String, inputStream: InputStream) {
+        localSlmEngine.releaseModel()
+        slmTestOutput.value = null
         viewModelScope.launch {
             val result = localSlmManager.importLocalModel(fileName, inputStream)
             result.onSuccess { info ->
@@ -145,6 +181,8 @@ class SettingsViewModel @Inject constructor(
     fun deleteLocalSlmModel() {
         activeDownloadJob?.cancel()
         activeDownloadJob = null
+        localSlmEngine.releaseModel()
+        slmTestOutput.value = null
         viewModelScope.launch {
             localSlmManager.deleteInstalledModel()
             installedModelInfo.value = null
@@ -192,3 +230,11 @@ class SettingsViewModel @Inject constructor(
         }
     }
 }
+
+private data class AiPanelSnapshot(
+    val modelInfo: LocalSlmModelInfo?,
+    val downloadState: SlmDownloadState,
+    val aiStatus: String?,
+    val testOutput: SpendingInsightResult?,
+    val runningTest: Boolean,
+)

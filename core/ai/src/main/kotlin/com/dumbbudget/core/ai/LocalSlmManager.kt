@@ -21,6 +21,7 @@ data class LocalSlmModelInfo(
  */
 interface LocalSlmManager {
     fun getInstalledModelInfo(): LocalSlmModelInfo?
+    fun getInstalledModelFile(): File?
     suspend fun importLocalModel(fileName: String, inputStream: InputStream): Result<LocalSlmModelInfo>
     suspend fun deleteInstalledModel(): Boolean
 }
@@ -35,15 +36,18 @@ class AndroidLocalSlmManager @Inject constructor(
         get() = File(context.noBackupFilesDir, SLM_SUBDIR)
 
     override fun getInstalledModelInfo(): LocalSlmModelInfo? {
-        val dir = modelsDir
-        if (!dir.exists() || !dir.isDirectory) return null
-        val modelFile = dir.listFiles()
-            ?.firstOrNull { it.isFile && isSupportedExtension(it.name) && it.length() > 0L }
-            ?: return null
+        val modelFile = getInstalledModelFile() ?: return null
         return LocalSlmModelInfo(
             fileName = modelFile.name,
             sizeBytes = modelFile.length(),
         )
+    }
+
+    override fun getInstalledModelFile(): File? {
+        val dir = modelsDir
+        if (!dir.exists() || !dir.isDirectory) return null
+        return dir.listFiles()
+            ?.firstOrNull { it.isFile && isSupportedExtension(it.name) && it.length() > 0L }
     }
 
     override suspend fun importLocalModel(

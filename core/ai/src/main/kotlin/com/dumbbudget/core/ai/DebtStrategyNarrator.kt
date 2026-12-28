@@ -1,7 +1,6 @@
 package com.dumbbudget.core.ai
 
 import com.dumbbudget.core.common.di.DefaultDispatcher
-import com.dumbbudget.core.common.money.MoneyFormatter
 import com.dumbbudget.core.model.DebtPaymentPlan
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -12,11 +11,18 @@ data class NarratedDebtRecommendation(
     val payload: DebtRecommendationPayload,
     val verifiedJson: String,
     val usedLocalSlm: Boolean,
+    val guardrailVerdict: GuardrailVerdict = GuardrailVerdict.APPROVED,
+    val guardrailNote: String = "",
+    val modelFileName: String? = null,
+    val tokensPerSecond: Float? = null,
+    val generateTimeMs: Long? = null,
+    val rawSlmOutput: String? = null,
 )
 
 /**
  * Generates an on-device structured JSON recommendation from a pre-calculated [DebtPaymentPlan].
- * All amounts are strictly verified by [DebtRecommendationJsonContract.parseAndValidate].
+ * Executes the local GGUF SLM when installed and enforces [LocalAiGuardrails] +
+ * [DebtRecommendationJsonContract.parseAndValidate] so Kotlin's exact cent math is inviolable.
  */
 interface DebtStrategyNarrator {
     suspend fun narrate(
@@ -29,7 +35,7 @@ interface DebtStrategyNarrator {
 
 @Singleton
 class LocalDebtStrategyNarrator @Inject constructor(
-    private val localSlmManager: LocalSlmManager,
+    private val localSlmEngine: LocalSlmEngine,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : DebtStrategyNarrator {
 
@@ -37,79 +43,70 @@ class LocalDebtStrategyNarrator @Inject constructor(
         plan: DebtPaymentPlan,
         currencyCode: String,
     ): NarratedDebtRecommendation = withContext(defaultDispatcher) {
-        val slmInstalled = localSlmManager.getInstalledModelInfo() != null
-        val enrichedPayload = buildEnrichedPayload(plan, currencyCode, slmInstalled)
-        val candidateJson = DebtRecommendationJsonContract.serializePayload(enrichedPayload)
+        val deterministicPayload = DebtRecommendationJsonContract.fromDeterministicPlan(plan)
+        val deterministicJson = DebtRecommendationJsonContract.serializePayload(deterministicPayload)
 
-        // Safeguard: mathematically verify that serialized JSON matches Kotlin's exact cent amounts.
-        val validated = DebtRecommendationJsonContract
-            .parseAndValidate(candidateJson, plan)
-            .getOrElse { DebtRecommendationJsonContract.fromDeterministicPlan(plan) }
-
-        NarratedDebtRecommendation(
-            payload = validated,
-            verifiedJson = DebtRecommendationJsonContract.serializePayload(validated),
-            usedLocalSlm = slmInstalled,
-        )
-    }
-
-    override fun buildAnonymizedPrompt(plan: DebtPaymentPlan): String = buildString {
-        appendLine("Estrategia: ${plan.strategy.wireName}")
-        appendLine("Presupuesto_centavos: ${plan.availableBudgetCents}")
-        appendLine("Asignado_centavos: ${plan.totalAllocatedCents}")
-        appendLine("Sobrante_centavos: ${plan.remainingBudgetCents}")
-        plan.allocations.forEach { alloc ->
-            appendLine(
-                "- id=${alloc.cardId} | monto_centavos=${alloc.suggestedAmountCents} " +
-                    "| tasa_bps=${alloc.annualInterestRateBps} | dias_pago=${alloc.daysUntilDue} " +
-                    "| cubre_sin_intereses=${alloc.coversStatementBalance}",
+        if (!localSlmEngine.isGgufModelReady() || plan.allocations.isEmpty()) {
+            return@withContext NarratedDebtRecommendation(
+                payload = deterministicPayload,
+                verifiedJson = deterministicJson,
+                usedLocalSlm = false,
+                guardrailVerdict = GuardrailVerdict.FALLBACK_DETERMINISTIC,
+                guardrailNote = "Cálculo exacto determinístico en Kotlin (sin modelo GGUF cargado).",
             )
         }
-    }.trim()
 
-    private fun buildEnrichedPayload(
-        plan: DebtPaymentPlan,
-        currencyCode: String,
-        slmInstalled: Boolean,
-    ): DebtRecommendationPayload {
-        if (plan.allocations.isEmpty()) {
-            return DebtRecommendationJsonContract.fromDeterministicPlan(plan)
-        }
+        val prompt = buildAnonymizedPrompt(plan)
+        val inferenceResult = localSlmEngine.generate(
+            scope = LocalAiTaskScope.DEBT_PAYMENT_ADVISOR,
+            userPrompt = prompt,
+            maxTokens = LocalAiGuardrails.DEFAULT_MAX_OUTPUT_TOKENS,
+        )
 
-        val top = plan.allocations.first()
-        val coveredCount = plan.allocations.count { it.coversStatementBalance }
-        val totalFormatted = MoneyFormatter.formatCents(plan.totalAllocatedCents, currencyCode)
-        val prefix = if (slmInstalled) "[IA Local verificada] " else ""
-        val resumen = buildString {
-            append(prefix)
-            append(plan.summary)
-            append(" Distribución total de $totalFormatted")
-            if (coveredCount > 0) {
-                append(" cubriendo pago sin intereses en $coveredCount tarjeta(s).")
-            } else {
-                append(" protegiendo los pagos mínimos prioritarios.")
-            }
-            if (plan.remainingBudgetCents > 0L) {
-                append(
-                    " Te sobran ${MoneyFormatter.formatCents(plan.remainingBudgetCents, currencyCode)} " +
-                        "después de liquidar el saldo proyectado.",
+        inferenceResult.fold(
+            onSuccess = { output ->
+                val guarded = LocalAiGuardrails.validateDebtAdvisorOutput(
+                    rawOutput = output.rawText,
+                    deterministicPlan = plan,
                 )
-            }
-            if (top.daysUntilDue <= 5) {
-                append(" Atención: ${top.cardName} vence en ${top.daysUntilDue} día(s).")
-            }
-        }
-
-        return DebtRecommendationPayload(
-            estrategiaRecomendada = plan.strategy.wireName,
-            resumen = resumen,
-            distribucion = plan.allocations.map { alloc ->
-                DebtDistributionItem(
-                    tarjetaId = alloc.cardId,
-                    montoSugeridoCentavos = alloc.suggestedAmountCents,
-                    razon = alloc.reason,
+                NarratedDebtRecommendation(
+                    payload = guarded.payload,
+                    verifiedJson = DebtRecommendationJsonContract.serializePayload(guarded.payload),
+                    usedLocalSlm = true,
+                    guardrailVerdict = guarded.verdict,
+                    guardrailNote = guarded.note,
+                    modelFileName = output.modelFileName,
+                    tokensPerSecond = output.tokensPerSecond,
+                    generateTimeMs = output.generateTimeMs,
+                    rawSlmOutput = LocalAiGuardrails.cleanModelText(output.rawText),
+                )
+            },
+            onFailure = { error ->
+                NarratedDebtRecommendation(
+                    payload = deterministicPayload,
+                    verifiedJson = deterministicJson,
+                    usedLocalSlm = false,
+                    guardrailVerdict = GuardrailVerdict.FALLBACK_DETERMINISTIC,
+                    guardrailNote = "Respaldo determinístico activo (${error.message ?: "error de inferencia"}).",
                 )
             },
         )
     }
+
+    override fun buildAnonymizedPrompt(plan: DebtPaymentPlan): String = buildString {
+        appendLine("Redacta la explicación en JSON exacto usando estos montos ya calculados (NO cambies ningún número):")
+        appendLine("estrategia_recomendada: ${plan.strategy.wireName}")
+        appendLine("presupuesto_centavos: ${plan.availableBudgetCents}")
+        appendLine("asignado_centavos: ${plan.totalAllocatedCents}")
+        appendLine("sobrante_centavos: ${plan.remainingBudgetCents}")
+        plan.allocations.forEach { alloc ->
+            appendLine(
+                "- tarjeta_id=${alloc.cardId}, alias=${alloc.cardName}, " +
+                    "monto_sugerido_centavos=${alloc.suggestedAmountCents}, " +
+                    "tasa_anual_bps=${alloc.annualInterestRateBps}, " +
+                    "dias_para_pago=${alloc.daysUntilDue}, " +
+                    "cubre_sin_intereses=${alloc.coversStatementBalance}",
+            )
+        }
+    }.trim()
 }

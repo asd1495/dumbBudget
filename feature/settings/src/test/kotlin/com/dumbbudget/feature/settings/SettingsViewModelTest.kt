@@ -1,12 +1,19 @@
 package com.dumbbudget.feature.settings
 
 import com.dumbbudget.core.ai.CategorySuggestion
+import com.dumbbudget.core.ai.GuardrailVerdict
+import com.dumbbudget.core.ai.LocalAiTaskScope
 import com.dumbbudget.core.ai.LocalSlmCatalog
 import com.dumbbudget.core.ai.LocalSlmDownloader
+import com.dumbbudget.core.ai.LocalSlmEngine
 import com.dumbbudget.core.ai.LocalSlmManager
 import com.dumbbudget.core.ai.LocalSlmModelInfo
 import com.dumbbudget.core.ai.SlmCatalogModel
 import com.dumbbudget.core.ai.SlmDownloadState
+import com.dumbbudget.core.ai.SlmInferenceOutput
+import com.dumbbudget.core.ai.SpendingInsightGenerator
+import com.dumbbudget.core.ai.SpendingInsightInput
+import com.dumbbudget.core.ai.SpendingInsightResult
 import com.dumbbudget.core.ai.TransactionClassifier
 import com.dumbbudget.core.database.backup.BackupSummary
 import com.dumbbudget.core.database.backup.EncryptedBackupManager
@@ -34,6 +41,7 @@ import org.junit.Before
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -53,16 +61,20 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `toggling AMOLED, currency, AI download, and encrypted backup updates state cleanly`() = runTest(testDispatcher) {
+    fun `toggling AMOLED, currency, AI download, self-test, and encrypted backup updates state cleanly`() = runTest(testDispatcher) {
         val fakeRepo = FakeUserPreferencesRepository()
         val fakeSlmManager = FakeLocalSlmManager()
         val fakeDownloader = FakeLocalSlmDownloader()
+        val fakeEngine = FakeLocalSlmEngine()
+        val fakeInsightGen = FakeSpendingInsightGenerator()
         val fakeClassifier = FakeSettingsClassifier()
         val fakeBackupManager = FakeEncryptedBackupManager()
         val viewModel = SettingsViewModel(
             userPreferencesRepository = fakeRepo,
             localSlmManager = fakeSlmManager,
             localSlmDownloader = fakeDownloader,
+            localSlmEngine = fakeEngine,
+            spendingInsightGenerator = fakeInsightGen,
             transactionClassifier = fakeClassifier,
             encryptedBackupManager = fakeBackupManager,
         )
@@ -79,13 +91,19 @@ class SettingsViewModelTest {
         assertTrue(viewModel.uiState.value.amoledPureBlackEnabled)
         assertEquals("EUR", viewModel.uiState.value.defaultCurrencyCode)
         assertEquals(1, fakeClassifier.releaseCalls)
+        assertEquals(1, fakeEngine.releaseCalls)
 
-        // Direct in-app SLM download from catalog
+        // Direct in-app SLM download from catalog + live diagnostic self-test
         val model = LocalSlmCatalog.models.first()
         viewModel.downloadCatalogSlmModel(model)
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.isLocalSlmInstalled)
         assertEquals(model.fileName, viewModel.uiState.value.installedSlmFileName)
+
+        viewModel.runLocalSlmSelfTest()
+        advanceUntilIdle()
+        assertNotNull(viewModel.uiState.value.slmTestOutput)
+        assertTrue(viewModel.uiState.value.slmTestOutput!!.usedLocalSlm)
 
         viewModel.deleteLocalSlmModel()
         advanceUntilIdle()
@@ -135,6 +153,7 @@ private class FakeLocalSlmManager : LocalSlmManager {
     private var info: LocalSlmModelInfo? = null
 
     override fun getInstalledModelInfo(): LocalSlmModelInfo? = info
+    override fun getInstalledModelFile(): File? = null
 
     override suspend fun importLocalModel(
         fileName: String,
@@ -164,6 +183,43 @@ private class FakeLocalSlmDownloader : LocalSlmDownloader {
             ),
         )
     }
+}
+
+private class FakeLocalSlmEngine : LocalSlmEngine {
+    var releaseCalls: Int = 0
+        private set
+
+    override fun isGgufModelReady(): Boolean = true
+
+    override suspend fun generate(
+        scope: LocalAiTaskScope,
+        userPrompt: String,
+        maxTokens: Int,
+    ): Result<SlmInferenceOutput> = Result.success(
+        SlmInferenceOutput("Modelo operativo localmente.", 12, 20.0f, 600L, "test.gguf"),
+    )
+
+    override fun releaseModel() {
+        releaseCalls++
+    }
+
+    override fun close() = Unit
+}
+
+private class FakeSpendingInsightGenerator : SpendingInsightGenerator {
+    override suspend fun generateInsight(input: SpendingInsightInput): SpendingInsightResult =
+        SpendingInsightResult("Análisis OK", GuardrailVerdict.APPROVED, "OK", true)
+
+    override suspend fun runDiagnosticSelfTest(): SpendingInsightResult =
+        SpendingInsightResult(
+            text = "Operando localmente sin internet con guardrails activos.",
+            guardrailVerdict = GuardrailVerdict.APPROVED,
+            guardrailNote = "Guardrails verificados.",
+            usedLocalSlm = true,
+            modelFileName = "SmolLM2-360M-Instruct-Q4_K_M.gguf",
+            tokensPerSecond = 22.5f,
+            generateTimeMs = 540L,
+        )
 }
 
 private class FakeSettingsClassifier : TransactionClassifier {

@@ -25,6 +25,7 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.onnxruntime.android)
+    implementation(libs.llama.android)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)

@@ -22,6 +22,8 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
@@ -105,6 +107,7 @@ fun SettingsRoute(
         onToggleAmoledPureBlack = viewModel::setAmoledPureBlack,
         onCurrencySelected = viewModel::setDefaultCurrencyCode,
         onReleaseClassifierRam = viewModel::releaseClassifierMemory,
+        onRunSlmSelfTest = viewModel::runLocalSlmSelfTest,
         onDownloadCatalogModel = viewModel::downloadCatalogSlmModel,
         onCancelSlmDownload = viewModel::cancelSlmDownload,
         onImportLocalSlmClick = { modelPickerLauncher.launch(arrayOf("*/*")) },
@@ -160,6 +163,7 @@ fun SettingsScreen(
     onToggleAmoledPureBlack: (Boolean) -> Unit,
     onCurrencySelected: (String) -> Unit,
     onReleaseClassifierRam: () -> Unit,
+    onRunSlmSelfTest: () -> Unit,
     onDownloadCatalogModel: (SlmCatalogModel) -> Unit,
     onCancelSlmDownload: () -> Unit,
     onImportLocalSlmClick: () -> Unit,
@@ -306,7 +310,29 @@ fun SettingsScreen(
                 ) {
                     Icon(Icons.Default.Memory, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Liberar memoria RAM de ONNX")
+                    Text("Liberar memoria RAM de IA local")
+                }
+
+                HorizontalDivider()
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Shield,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Guardrails activos del SLM",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                }
+                uiState.guardrailRules.forEach { rule ->
+                    Text(
+                        text = "• $rule",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
 
                 HorizontalDivider()
@@ -411,6 +437,64 @@ fun SettingsScreen(
                 }
 
                 if (uiState.isLocalSlmInstalled && activeDownload == null) {
+                    Button(
+                        onClick = onRunSlmSelfTest,
+                        enabled = !uiState.isRunningSlmTest,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            if (uiState.isRunningSlmTest) {
+                                "Ejecutando modelo en tu dispositivo..."
+                            } else {
+                                "Probar modelo local ahora"
+                            },
+                        )
+                    }
+
+                    uiState.slmTestOutput?.let { output ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "Respuesta real del SLM local:",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                )
+                                Text(
+                                    text = output.text,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                )
+                                Text(
+                                    text = output.guardrailNote,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
+                                )
+                                if (output.tokensPerSecond != null && output.generateTimeMs != null) {
+                                    Text(
+                                        text = String.format(
+                                            Locale.US,
+                                            "%.1f tok/s · %d ms · %s",
+                                            output.tokensPerSecond,
+                                            output.generateTimeMs,
+                                            output.modelFileName.orEmpty(),
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     OutlinedButton(
                         onClick = onDeleteLocalSlmClick,
                         modifier = Modifier.fillMaxWidth(),

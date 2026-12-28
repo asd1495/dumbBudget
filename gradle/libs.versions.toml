@@ -8,6 +8,7 @@ room = "2.8.5"
 sqlcipher = "4.8.0"
 sqlite = "2.5.0"
 onnxruntime = "1.21.0"
+llamaAndroid = "0.1.1"
 composeBom = "2025.04.00"
 coreKtx = "1.15.0"
 activityCompose = "1.10.0"
@@ -57,8 +58,9 @@ room-testing = { group = "androidx.room", name = "room-testing", version.ref = "
 sqlcipher-android = { group = "net.zetetic", name = "sqlcipher-android", version.ref = "sqlcipher" }
 androidx-sqlite-ktx = { group = "androidx.sqlite", name = "sqlite-ktx", version.ref = "sqlite" }
 
-# Local AI Inference (ONNX Runtime Android)
+# Local AI Inference (ONNX Runtime Android + llama.cpp GGUF)
 onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntime" }
+llama-android = { group = "dev.ffmpegkit-maintained", name = "llama-android", version.ref = "llamaAndroid" }
 
 # Testing
 junit = { group = "junit", name = "junit", version.ref = "junit" }

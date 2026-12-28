@@ -64,6 +64,7 @@ fun PaymentSimulatorBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val budgetFocusRequester = remember { FocusRequester() }
     var showVerifiedJson by rememberSaveable { mutableStateOf(false) }
+    var showRawSlmOutput by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         budgetFocusRequester.requestFocus()
@@ -205,7 +206,11 @@ fun PaymentSimulatorBottomSheet(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = "Explicación verificada (100% local)",
+                                text = if (narrated.usedLocalSlm) {
+                                    "Salida del SLM local (guardrails verificados)"
+                                } else {
+                                    "Explicación determinística (100% local)"
+                                },
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                             )
@@ -214,16 +219,57 @@ fun PaymentSimulatorBottomSheet(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                             )
-                            FilterChip(
-                                selected = showVerifiedJson,
-                                onClick = { showVerifiedJson = !showVerifiedJson },
-                                label = {
-                                    Text(if (showVerifiedJson) "Ocultar JSON verificado" else "Ver contrato JSON")
-                                },
-                            )
+                            if (narrated.guardrailNote.isNotBlank()) {
+                                Text(
+                                    text = narrated.guardrailNote,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
+                                )
+                            }
+                            if (narrated.tokensPerSecond != null && narrated.generateTimeMs != null) {
+                                val speedLabel = String.format(
+                                    java.util.Locale.US,
+                                    "%.1f tok/s · %d ms · %s",
+                                    narrated.tokensPerSecond,
+                                    narrated.generateTimeMs,
+                                    narrated.modelFileName.orEmpty(),
+                                )
+                                Text(
+                                    text = speedLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f),
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = showVerifiedJson,
+                                    onClick = { showVerifiedJson = !showVerifiedJson },
+                                    label = {
+                                        Text(if (showVerifiedJson) "Ocultar JSON" else "JSON verificado")
+                                    },
+                                )
+                                if (!narrated.rawSlmOutput.isNullOrBlank()) {
+                                    FilterChip(
+                                        selected = showRawSlmOutput,
+                                        onClick = { showRawSlmOutput = !showRawSlmOutput },
+                                        label = {
+                                            Text(if (showRawSlmOutput) "Ocultar raw" else "Salida SLM")
+                                        },
+                                    )
+                                }
+                            }
                             if (showVerifiedJson) {
                                 Text(
                                     text = narrated.verifiedJson,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                )
+                            }
+                            if (showRawSlmOutput && !narrated.rawSlmOutput.isNullOrBlank()) {
+                                Text(
+                                    text = narrated.rawSlmOutput!!,
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         fontFamily = FontFamily.Monospace,
                                     ),
