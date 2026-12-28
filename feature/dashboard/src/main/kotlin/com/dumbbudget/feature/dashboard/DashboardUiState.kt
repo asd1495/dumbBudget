@@ -2,6 +2,7 @@ package com.dumbbudget.feature.dashboard
 
 import com.dumbbudget.core.model.Account
 import com.dumbbudget.core.model.Category
+import com.dumbbudget.core.model.CreditCard
 import com.dumbbudget.core.model.Transaction
 
 sealed interface DashboardUiState {
@@ -9,6 +10,7 @@ sealed interface DashboardUiState {
 
     data class Success(
         val accounts: List<Account>,
+        val cards: List<CreditCard> = emptyList(),
         val totalBalanceCents: Long,
         val totalCardDebtCents: Long,
         val activeAccountsCount: Int,

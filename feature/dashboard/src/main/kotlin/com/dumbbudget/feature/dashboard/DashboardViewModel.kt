@@ -37,6 +37,7 @@ class DashboardViewModel @Inject constructor(
     ) { accounts, cards, transactions, categories, prefs ->
         DashboardUiState.Success(
             accounts = accounts,
+            cards = cards,
             totalBalanceCents = accounts.sumOf { it.balanceCents },
             totalCardDebtCents = cards.sumOf { it.currentBalanceCents },
             activeAccountsCount = accounts.size,

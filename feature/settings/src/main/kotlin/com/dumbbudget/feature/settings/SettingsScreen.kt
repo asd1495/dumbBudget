@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -22,6 +24,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Upload
@@ -29,6 +32,7 @@ import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -37,8 +41,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,6 +61,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dumbbudget.core.ai.SlmCatalogModel
 import com.dumbbudget.core.ai.SlmDownloadState
+import com.dumbbudget.core.common.ui.AppThemeMode
 import com.dumbbudget.core.database.backup.EncryptedBackupCrypto
 import java.time.LocalDate
 import java.util.Locale
@@ -104,7 +111,7 @@ fun SettingsRoute(
 
     SettingsScreen(
         uiState = uiState,
-        onToggleAmoledPureBlack = viewModel::setAmoledPureBlack,
+        onThemeModeSelected = viewModel::setThemeMode,
         onCurrencySelected = viewModel::setDefaultCurrencyCode,
         onReleaseClassifierRam = viewModel::releaseClassifierMemory,
         onRunSlmSelfTest = viewModel::runLocalSlmSelfTest,
@@ -157,10 +164,11 @@ fun SettingsRoute(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     uiState: SettingsUiState,
-    onToggleAmoledPureBlack: (Boolean) -> Unit,
+    onThemeModeSelected: (AppThemeMode) -> Unit,
     onCurrencySelected: (String) -> Unit,
     onReleaseClassifierRam: () -> Unit,
     onRunSlmSelfTest: () -> Unit,
@@ -173,52 +181,80 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val activeDownload = uiState.slmDownloadState as? SlmDownloadState.Downloading
+    val cardShape = RoundedCornerShape(24.dp)
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+        ElevatedCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = cardShape,
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Tema oscuro AMOLED puro",
-                        style = MaterialTheme.typography.titleSmall,
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Palette,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Fondo negro absoluto (#000000) para pantallas OLED.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = "Apariencia (Bluecoin Clásico)",
+                        style = MaterialTheme.typography.titleMedium,
                     )
                 }
-                Switch(
-                    checked = uiState.amoledPureBlackEnabled,
-                    onCheckedChange = onToggleAmoledPureBlack,
+                Text(
+                    text = "Cambia al instante entre Claro (Light), Oscuro, AMOLED puro (#000000) o el tema del sistema.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val modes = listOf(
+                    AppThemeMode.LIGHT to "Claro",
+                    AppThemeMode.DARK to "Oscuro",
+                    AppThemeMode.AMOLED to "AMOLED",
+                    AppThemeMode.SYSTEM to "Auto",
+                )
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    modes.forEachIndexed { index, (mode, label) ->
+                        SegmentedButton(
+                            selected = uiState.themeMode == mode,
+                            onClick = { onThemeModeSelected(mode) },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = modes.size,
+                            ),
+                            label = { Text(label, maxLines = 1) },
+                        )
+                    }
+                }
             }
         }
 
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        ElevatedCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = cardShape,
+        ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
                     text = "Moneda por defecto",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMedium,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SUPPORTED_CURRENCIES.forEach { code ->
                         FilterChip(
                             selected = uiState.defaultCurrencyCode == code,
                             onClick = { onCurrencySelected(code) },
+                            shape = CircleShape,
                             label = { Text(code) },
                         )
                     }
@@ -226,9 +262,12 @@ fun SettingsScreen(
             }
         }
 
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        ElevatedCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = cardShape,
+        ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                modifier = Modifier.fillMaxWidth().padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -281,9 +320,12 @@ fun SettingsScreen(
             }
         }
 
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        ElevatedCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = cardShape,
+        ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                modifier = Modifier.fillMaxWidth().padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -515,9 +557,12 @@ fun SettingsScreen(
             }
         }
 
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        ElevatedCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = cardShape,
+        ) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(

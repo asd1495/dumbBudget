@@ -5,8 +5,10 @@ import com.dumbbudget.core.ai.LocalSlmCatalog
 import com.dumbbudget.core.ai.SlmCatalogModel
 import com.dumbbudget.core.ai.SlmDownloadState
 import com.dumbbudget.core.ai.SpendingInsightResult
+import com.dumbbudget.core.common.ui.AppThemeMode
 
 data class SettingsUiState(
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val amoledPureBlackEnabled: Boolean = false,
     val defaultCurrencyCode: String = "MXN",
     val isDatabaseEncrypted: Boolean = true,

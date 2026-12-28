@@ -1,5 +1,8 @@
 package com.dumbbudget.core.common.di
 
+import com.dumbbudget.core.common.ui.AndroidThemeModeStore
+import com.dumbbudget.core.common.ui.ThemeModeStore
+import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -26,6 +29,15 @@ annotation class MainDispatcher
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class ApplicationScope
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class CommonBindingsModule {
+
+    @Binds
+    @Singleton
+    abstract fun bindThemeModeStore(impl: AndroidThemeModeStore): ThemeModeStore
+}
 
 @Module
 @InstallIn(SingletonComponent::class)

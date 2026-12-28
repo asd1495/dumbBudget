@@ -13,6 +13,8 @@ import com.dumbbudget.core.ai.SlmDownloadState
 import com.dumbbudget.core.ai.SpendingInsightGenerator
 import com.dumbbudget.core.ai.SpendingInsightResult
 import com.dumbbudget.core.ai.TransactionClassifier
+import com.dumbbudget.core.common.ui.AppThemeMode
+import com.dumbbudget.core.common.ui.ThemeModeStore
 import com.dumbbudget.core.database.backup.EncryptedBackupManager
 import com.dumbbudget.core.database.repository.UserPreferencesRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -30,6 +32,7 @@ import javax.inject.Inject
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val userPreferencesRepository: UserPreferencesRepository,
+    private val themeModeStore: ThemeModeStore,
     private val localSlmManager: LocalSlmManager,
     private val localSlmDownloader: LocalSlmDownloader,
     private val localSlmEngine: LocalSlmEngine,
@@ -71,11 +74,17 @@ class SettingsViewModel @Inject constructor(
 
     val uiState: StateFlow<SettingsUiState> = combine(
         userPreferencesRepository.observePreferences(),
+        themeModeStore.themeMode,
         aiPanelState,
         backupState,
-    ) { prefs, aiPanel, (backupBusy, backupStatus) ->
+    ) { prefs, storedThemeMode, aiPanel, (backupBusy, backupStatus) ->
+        val resolvedThemeMode = when {
+            storedThemeMode == AppThemeMode.SYSTEM && prefs.amoledPureBlackEnabled -> AppThemeMode.AMOLED
+            else -> storedThemeMode
+        }
         SettingsUiState(
-            amoledPureBlackEnabled = prefs.amoledPureBlackEnabled,
+            themeMode = resolvedThemeMode,
+            amoledPureBlackEnabled = resolvedThemeMode == AppThemeMode.AMOLED || prefs.amoledPureBlackEnabled,
             defaultCurrencyCode = prefs.defaultCurrencyCode,
             isDatabaseEncrypted = true,
             isOfflineOnlyMode = true,
@@ -98,7 +107,15 @@ class SettingsViewModel @Inject constructor(
             initialValue = SettingsUiState(),
         )
 
+    fun setThemeMode(mode: AppThemeMode) {
+        themeModeStore.setThemeMode(mode)
+        viewModelScope.launch {
+            userPreferencesRepository.setAmoledPureBlack(mode == AppThemeMode.AMOLED)
+        }
+    }
+
     fun setAmoledPureBlack(enabled: Boolean) {
+        themeModeStore.setThemeMode(if (enabled) AppThemeMode.AMOLED else AppThemeMode.SYSTEM)
         viewModelScope.launch {
             userPreferencesRepository.setAmoledPureBlack(enabled)
         }

@@ -15,6 +15,8 @@ import com.dumbbudget.core.ai.SpendingInsightGenerator
 import com.dumbbudget.core.ai.SpendingInsightInput
 import com.dumbbudget.core.ai.SpendingInsightResult
 import com.dumbbudget.core.ai.TransactionClassifier
+import com.dumbbudget.core.common.ui.AppThemeMode
+import com.dumbbudget.core.common.ui.ThemeModeStore
 import com.dumbbudget.core.database.backup.BackupSummary
 import com.dumbbudget.core.database.backup.EncryptedBackupManager
 import com.dumbbudget.core.database.repository.UserPreferencesRepository
@@ -63,6 +65,7 @@ class SettingsViewModelTest {
     @Test
     fun `toggling AMOLED, currency, AI download, self-test, and encrypted backup updates state cleanly`() = runTest(testDispatcher) {
         val fakeRepo = FakeUserPreferencesRepository()
+        val fakeThemeStore = FakeThemeModeStore()
         val fakeSlmManager = FakeLocalSlmManager()
         val fakeDownloader = FakeLocalSlmDownloader()
         val fakeEngine = FakeLocalSlmEngine()
@@ -71,6 +74,7 @@ class SettingsViewModelTest {
         val fakeBackupManager = FakeEncryptedBackupManager()
         val viewModel = SettingsViewModel(
             userPreferencesRepository = fakeRepo,
+            themeModeStore = fakeThemeStore,
             localSlmManager = fakeSlmManager,
             localSlmDownloader = fakeDownloader,
             localSlmEngine = fakeEngine,
@@ -83,11 +87,17 @@ class SettingsViewModelTest {
             viewModel.uiState.collect()
         }
 
+        viewModel.setThemeMode(AppThemeMode.LIGHT)
+        advanceUntilIdle()
+        assertEquals(AppThemeMode.LIGHT, viewModel.uiState.value.themeMode)
+        assertFalse(viewModel.uiState.value.amoledPureBlackEnabled)
+
         viewModel.setAmoledPureBlack(true)
         viewModel.setDefaultCurrencyCode("EUR")
         viewModel.releaseClassifierMemory()
         advanceUntilIdle()
 
+        assertEquals(AppThemeMode.AMOLED, viewModel.uiState.value.themeMode)
         assertTrue(viewModel.uiState.value.amoledPureBlackEnabled)
         assertEquals("EUR", viewModel.uiState.value.defaultCurrencyCode)
         assertEquals(1, fakeClassifier.releaseCalls)
@@ -128,6 +138,14 @@ class SettingsViewModelTest {
         assertTrue(importPassphrase.all { it == '\u0000' })
 
         collectJob.cancel()
+    }
+}
+
+private class FakeThemeModeStore : ThemeModeStore {
+    private val _themeMode = MutableStateFlow(AppThemeMode.SYSTEM)
+    override val themeMode = _themeMode
+    override fun setThemeMode(mode: AppThemeMode) {
+        _themeMode.value = mode
     }
 }
 

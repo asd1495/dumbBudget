@@ -1,5 +1,6 @@
 package com.dumbbudget.feature.transactions
 
+import android.content.res.Configuration
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -27,10 +29,14 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -40,15 +46,22 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dumbbudget.core.common.money.MoneyFormatter
 import com.dumbbudget.core.common.ui.asTabularNumeric
 import com.dumbbudget.core.model.Account
+import com.dumbbudget.core.model.AccountType
 import com.dumbbudget.core.model.Category
+import com.dumbbudget.core.model.CategoryType
 import com.dumbbudget.core.model.Transaction
 import com.dumbbudget.core.model.TransactionType
+import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -101,8 +114,8 @@ fun TransactionsScreen(
         is TransactionsUiState.Success -> {
             LazyColumn(
                 modifier = modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 item(key = "transaction_filters") {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -110,6 +123,7 @@ fun TransactionsScreen(
                             FilterChip(
                                 selected = uiState.activeFilter == null,
                                 onClick = { onFilterSelected(null) },
+                                shape = CircleShape,
                                 label = { Text("Todos") },
                             )
                         }
@@ -120,6 +134,7 @@ fun TransactionsScreen(
                             FilterChip(
                                 selected = uiState.activeFilter == type,
                                 onClick = { onFilterSelected(type) },
+                                shape = CircleShape,
                                 label = { Text(type.filterLabel()) },
                             )
                         }
@@ -130,6 +145,7 @@ fun TransactionsScreen(
                     item(key = "ai_category_suggestion") {
                         AssistChip(
                             onClick = { onCategorySelected(category) },
+                            shape = CircleShape,
                             label = { Text("Sugerencia: ${category.name}") },
                             leadingIcon = {
                                 Icon(
@@ -148,24 +164,42 @@ fun TransactionsScreen(
 
                 if (uiState.transactions.isEmpty()) {
                     item(key = "transactions_empty") {
-                        Text(
-                            text = "Sin transacciones registradas todavía. Usa el botón + para capturar un gasto en menos de 3 clics.",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        ElevatedCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(24.dp),
+                        ) {
+                            Text(
+                                text = "Sin transacciones registradas todavía. Usa el botón + para capturar un gasto en menos de 3 clics.",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(20.dp),
+                            )
+                        }
                     }
                 } else {
-                    items(
-                        items = uiState.transactions,
-                        key = { it.id },
-                    ) { transaction ->
-                        TransactionListCard(
-                            transaction = transaction,
-                            category = uiState.categoriesById[transaction.categoryId],
-                            account = uiState.accountsById[transaction.accountId],
-                            currencyCode = uiState.currencyCode,
-                            onDeleteClick = { onDeleteTransaction(transaction.id) },
-                        )
+                    item(key = "transactions_grouped_card") {
+                        ElevatedCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(24.dp),
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                uiState.transactions.forEachIndexed { index, transaction ->
+                                    TransactionRowItem(
+                                        transaction = transaction,
+                                        category = uiState.categoriesById[transaction.categoryId],
+                                        account = uiState.accountsById[transaction.accountId],
+                                        currencyCode = uiState.currencyCode,
+                                        onDeleteClick = { onDeleteTransaction(transaction.id) },
+                                    )
+                                    if (index < uiState.transactions.lastIndex) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 16.dp),
+                                            color = MaterialTheme.colorScheme.outlineVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -174,13 +208,12 @@ fun TransactionsScreen(
 }
 
 @Composable
-private fun TransactionListCard(
+private fun TransactionRowItem(
     transaction: Transaction,
     category: Category?,
     account: Account?,
     currencyCode: String,
     onDeleteClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val dateLabel = transaction.occurredAt
         .atZone(ZoneId.systemDefault())
@@ -199,51 +232,56 @@ private fun TransactionListCard(
             "" to if (isDark) Color(0xFF90A4AE) else Color(0xFF546E7A)
     }
 
-    ElevatedCard(modifier = modifier.fillMaxWidth()) {
-        Row(
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .width(4.dp)
+                .height(40.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(indicatorColor),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .width(4.dp)
-                    .height(42.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(indicatorColor),
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = transaction.note.ifBlank { category?.name ?: "Transacción" },
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Text(
-                    text = listOfNotNull(
-                        if (isCardPayment) "Pago TDC" else category?.name,
-                        account?.name,
-                        dateLabel,
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             Text(
-                text = "$prefix${MoneyFormatter.formatCents(transaction.amountCents, currencyCode)}",
-                style = MaterialTheme.typography.titleSmall.asTabularNumeric(),
-                color = indicatorColor,
+                text = transaction.note.ifBlank { category?.name ?: "Transacción" },
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            IconButton(onClick = onDeleteClick) {
-                Icon(
-                    imageVector = Icons.Default.DeleteOutline,
-                    contentDescription = "Eliminar movimiento",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = listOfNotNull(
+                    if (isCardPayment) "Pago TDC" else category?.name,
+                    account?.name,
+                    dateLabel,
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = "$prefix${MoneyFormatter.formatCents(transaction.amountCents, currencyCode)}",
+            style = MaterialTheme.typography.titleSmall.asTabularNumeric().copy(
+                fontWeight = FontWeight.SemiBold,
+            ),
+            color = indicatorColor,
+            textAlign = TextAlign.End,
+        )
+        IconButton(onClick = onDeleteClick) {
+            Icon(
+                imageVector = Icons.Default.DeleteOutline,
+                contentDescription = "Eliminar movimiento",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -270,24 +308,22 @@ private fun TransactionsShimmerPlaceholder(modifier: Modifier = Modifier) {
 
     Column(
         modifier = modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.75f)
                 .height(34.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(CircleShape)
                 .background(brush),
         )
-        repeat(5) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(72.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(brush),
-            )
-        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(300.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(brush),
+        )
     }
 }
 
@@ -295,4 +331,76 @@ private fun TransactionType.filterLabel(): String = when (this) {
     TransactionType.EXPENSE -> "Gastos"
     TransactionType.INCOME -> "Ingresos"
     TransactionType.TRANSFER -> "Transferencias"
+}
+
+private fun sampleTransactionsPreviewState(): TransactionsUiState.Success {
+    val food = Category("cat-1", "Alimentos", CategoryType.EXPENSE, "restaurant", true)
+    val salary = Category("cat-2", "Salario", CategoryType.INCOME, "payments", true)
+    val pay = Category("cat-3", "Pago de tarjeta", CategoryType.TRANSFER, "credit_card", true)
+    val acc = Account("acc-1", "Débito BBVA", AccountType.CHECKING, 1_850_000L, "MXN")
+    return TransactionsUiState.Success(
+        transactions = listOf(
+            Transaction("t-1", acc.id, food.id, 18_500L, TransactionType.EXPENSE, "Café y pan", Instant.now()),
+            Transaction("t-2", acc.id, salary.id, 1_500_000L, TransactionType.INCOME, "Quincena", Instant.now()),
+            Transaction("t-3", acc.id, pay.id, 300_000L, TransactionType.TRANSFER, "Abono Nu", Instant.now(), "c-1"),
+        ),
+        accounts = listOf(acc),
+        creditCards = emptyList(),
+        categories = listOf(food, salary, pay),
+        categoriesById = listOf(food, salary, pay).associateBy { it.id },
+        accountsById = mapOf(acc.id to acc),
+        currencyCode = "MXN",
+    )
+}
+
+@Preview(name = "Transactions Light", showBackground = true)
+@Composable
+private fun TransactionsScreenLightPreview() {
+    MaterialTheme(
+        colorScheme = lightColorScheme(
+            primary = Color(0xFF005AC1),
+            onPrimary = Color.White,
+            secondaryContainer = Color(0xFFD8E2FF),
+            background = Color(0xFFF8F9FF),
+            surface = Color(0xFFF8F9FF),
+            surfaceContainer = Color(0xFFECEEF4),
+            surfaceContainerLow = Color(0xFFECEEF4),
+            outlineVariant = Color(0xFFC4C6D0),
+        ),
+    ) {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            TransactionsScreen(
+                uiState = sampleTransactionsPreviewState(),
+                onFilterSelected = {},
+                onCategorySelected = {},
+                onDeleteTransaction = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Transactions Dark AMOLED", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun TransactionsScreenAmoledPreview() {
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Color(0xFFADC6FF),
+            onPrimary = Color(0xFF002E69),
+            secondaryContainer = Color(0xFF232A3B),
+            background = Color.Black,
+            surface = Color.Black,
+            surfaceContainer = Color(0xFF121417),
+            surfaceContainerLow = Color(0xFF121417),
+            outlineVariant = Color(0xFF2C2F36),
+        ),
+    ) {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            TransactionsScreen(
+                uiState = sampleTransactionsPreviewState(),
+                onFilterSelected = {},
+                onCategorySelected = {},
+                onDeleteTransaction = {},
+            )
+        }
+    }
 }

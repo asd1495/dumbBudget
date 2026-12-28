@@ -3,6 +3,7 @@ package com.dumbbudget.ui
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,11 +55,18 @@ fun DumbBudgetApp(
     } ?: TopLevelDestination.DASHBOARD
 
     var isQuickCaptureOpen by rememberSaveable { mutableStateOf(false) }
+    var explicitQuickCaptureType by rememberSaveable { mutableStateOf<TransactionType?>(null) }
     var activeTransactionsFilter by rememberSaveable { mutableStateOf<TransactionType?>(null) }
+    var openCardsSimulatorPending by rememberSaveable { mutableStateOf(false) }
 
     val useNavigationRail = windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
     val showQuickCaptureFab = activeTopLevel == TopLevelDestination.DASHBOARD ||
         activeTopLevel == TopLevelDestination.TRANSACTIONS
+
+    val openQuickCapture: (TransactionType?) -> Unit = { forcedType ->
+        explicitQuickCaptureType = forcedType
+        isQuickCaptureOpen = true
+    }
 
     val navigateToTopLevel: (TopLevelDestination) -> Unit = { destination ->
         navController.navigate(destination.route) {
@@ -77,7 +85,8 @@ fun DumbBudgetApp(
                 header = {
                     if (showQuickCaptureFab) {
                         FloatingActionButton(
-                            onClick = { isQuickCaptureOpen = true },
+                            onClick = { openQuickCapture(null) },
+                            shape = CircleShape,
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                         ) {
@@ -109,18 +118,21 @@ fun DumbBudgetApp(
             modifier = Modifier.weight(1f),
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
-                TopAppBar(
-                    title = { Text(text = activeTopLevel.label) },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                        titleContentColor = MaterialTheme.colorScheme.onBackground,
-                    ),
-                )
+                if (activeTopLevel != TopLevelDestination.DASHBOARD) {
+                    TopAppBar(
+                        title = { Text(text = activeTopLevel.label) },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background,
+                            titleContentColor = MaterialTheme.colorScheme.onBackground,
+                        ),
+                    )
+                }
             },
             floatingActionButton = {
                 if (!useNavigationRail && showQuickCaptureFab) {
                     FloatingActionButton(
-                        onClick = { isQuickCaptureOpen = true },
+                        onClick = { openQuickCapture(null) },
+                        shape = CircleShape,
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                     ) {
@@ -159,7 +171,26 @@ fun DumbBudgetApp(
                 modifier = Modifier.padding(innerPadding),
             ) {
                 composable(TopLevelDestination.DASHBOARD.route) {
-                    DashboardRoute()
+                    DashboardRoute(
+                        onNewExpenseClick = { openQuickCapture(TransactionType.EXPENSE) },
+                        onTransferClick = { openQuickCapture(TransactionType.TRANSFER) },
+                        onOptimizeDebtsClick = {
+                            openCardsSimulatorPending = true
+                            navigateToTopLevel(TopLevelDestination.CARDS)
+                        },
+                        onSeeAllTransactionsClick = {
+                            navigateToTopLevel(TopLevelDestination.TRANSACTIONS)
+                        },
+                        onOpenAnalyticsClick = {
+                            navigateToTopLevel(TopLevelDestination.ANALYTICS)
+                        },
+                        onOpenSettingsClick = {
+                            navigateToTopLevel(TopLevelDestination.SETTINGS)
+                        },
+                        onOpenCardsClick = {
+                            navigateToTopLevel(TopLevelDestination.CARDS)
+                        },
+                    )
                 }
                 composable(TopLevelDestination.TRANSACTIONS.route) {
                     TransactionsRoute(
@@ -167,7 +198,11 @@ fun DumbBudgetApp(
                     )
                 }
                 composable(TopLevelDestination.CARDS.route) {
-                    CardsRoute()
+                    CardsRoute(
+                        openSimulatorOnLaunch = openCardsSimulatorPending,
+                        onSimulatorLaunchConsumed = { openCardsSimulatorPending = false },
+                        onPayCardClick = { openQuickCapture(TransactionType.TRANSFER) },
+                    )
                 }
                 composable(TopLevelDestination.ANALYTICS.route) {
                     AnalyticsRoute()
@@ -179,13 +214,18 @@ fun DumbBudgetApp(
         }
     }
 
+    val resolvedQuickCaptureType = explicitQuickCaptureType ?: if (activeTopLevel == TopLevelDestination.TRANSACTIONS) {
+        activeTransactionsFilter
+    } else {
+        null
+    }
+
     QuickTransactionSheetHost(
         isOpen = isQuickCaptureOpen,
-        preferredType = if (activeTopLevel == TopLevelDestination.TRANSACTIONS) {
-            activeTransactionsFilter
-        } else {
-            null
+        preferredType = resolvedQuickCaptureType,
+        onDismiss = {
+            isQuickCaptureOpen = false
+            explicitQuickCaptureType = null
         },
-        onDismiss = { isQuickCaptureOpen = false },
     )
 }
