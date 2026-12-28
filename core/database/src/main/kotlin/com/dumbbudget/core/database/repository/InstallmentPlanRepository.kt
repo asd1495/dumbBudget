@@ -48,6 +48,13 @@ class OfflineInstallmentPlanRepository @Inject constructor(
         }
 
         transactionRunner.runInTransaction {
+            val card = creditCardDao.getById(plan.creditCardId)
+            if (card != null) {
+                val availableCredit = (card.creditLimitCents - card.currentBalanceCents).coerceAtLeast(0L)
+                require(plan.totalPayableCents <= availableCredit) {
+                    "Crédito insuficiente en ${card.name} para diferir esta compra"
+                }
+            }
             transactionDao.upsert(transaction.toEntity())
             // Total financed amount blocks the card's available credit immediately.
             creditCardDao.adjustCurrentBalance(plan.creditCardId, plan.totalPayableCents)

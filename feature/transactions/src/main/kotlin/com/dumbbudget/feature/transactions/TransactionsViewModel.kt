@@ -295,18 +295,70 @@ class TransactionsViewModel @Inject constructor(
             0
         }
 
+        // Validate sufficient balance / credit limit on the selected payment source
+        val selectedAccount = currentState.accountsById[accountId]
+        val selectedCard = currentDraft.selectedCreditCardId?.let { cardId ->
+            currentState.creditCards.firstOrNull { it.id == cardId }
+        }
+        val installmentSchedule = if (isInstallmentPurchase) {
+            InstallmentCalculator.calculate(
+                principalCents = amountCents,
+                totalMonths = currentDraft.installmentMonths,
+                annualInterestRateBps = annualRateBps,
+            )
+        } else {
+            null
+        }
+
+        when (currentDraft.type) {
+            TransactionType.INCOME -> Unit
+
+            TransactionType.EXPENSE -> {
+                if (selectedCard != null) {
+                    val requiredCredit = installmentSchedule?.totalPayableCents ?: amountCents
+                    val availableCredit = (selectedCard.creditLimitCents - selectedCard.currentBalanceCents)
+                        .coerceAtLeast(0L)
+                    if (requiredCredit > availableCredit) {
+                        draft.update {
+                            it.copy(
+                                validationError = "Crédito insuficiente en ${selectedCard.name} " +
+                                    "(disponible: ${MoneyFormatter.formatCents(availableCredit, currentState.currencyCode)})",
+                            )
+                        }
+                        return
+                    }
+                } else if (selectedAccount != null && amountCents > selectedAccount.balanceCents) {
+                    draft.update {
+                        it.copy(
+                            validationError = "Saldo insuficiente en ${selectedAccount.name} " +
+                                "(disponible: ${MoneyFormatter.formatCents(selectedAccount.balanceCents, selectedAccount.currencyCode)})",
+                        )
+                    }
+                    return
+                }
+            }
+
+            TransactionType.TRANSFER -> {
+                if (selectedAccount != null && amountCents > selectedAccount.balanceCents) {
+                    draft.update {
+                        it.copy(
+                            validationError = "Saldo insuficiente en ${selectedAccount.name} " +
+                                "(disponible: ${MoneyFormatter.formatCents(selectedAccount.balanceCents, selectedAccount.currencyCode)})",
+                        )
+                    }
+                    return
+                }
+            }
+        }
+
         viewModelScope.launch {
             draft.update { it.copy(isSaving = true, validationError = null) }
             try {
                 val txId = UUID.randomUUID().toString()
                 val rawNote = currentDraft.note.trim()
-                if (isInstallmentPurchase) {
+                if (isInstallmentPurchase && installmentSchedule != null) {
                     val cardId = requireNotNull(currentDraft.selectedCreditCardId)
-                    val schedule = InstallmentCalculator.calculate(
-                        principalCents = amountCents,
-                        totalMonths = currentDraft.installmentMonths,
-                        annualInterestRateBps = annualRateBps,
-                    )
+                    val schedule = installmentSchedule
                     val fallbackDesc = currentState.categoriesById[categoryId]?.name ?: "Compra a meses"
                     val baseDesc = rawNote.ifBlank { fallbackDesc }
                     val modeTag = if (annualRateBps == 0) "MSI" else "MCI"

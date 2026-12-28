@@ -266,6 +266,67 @@ class TransactionsViewModelTest {
         collectJob.cancel()
     }
 
+    @Test
+    fun `saveQuickTransaction blocks expense or transfer when source account or card has insufficient funds`() = runTest(testDispatcher) {
+        val account = Account("acc-1", "Débito", AccountType.CHECKING, 50_000L) // $500.00
+        val card = CreditCard(
+            id = "card-1",
+            name = "Nu",
+            creditLimitCents = 100_000L, // $1,000.00 limit
+            currentBalanceCents = 80_000L, // $200.00 available
+            statementBalanceCents = 80_000L,
+            minimumPaymentCents = 8_000L,
+            cutoffDay = 15,
+            paymentDueDay = 5,
+            annualInterestRateBps = 5500,
+        )
+        val expenseCat = Category("cat-exp", "Alimentos", CategoryType.EXPENSE, "restaurant", true)
+        val transferCat = Category("cat-trf", "Transferencia", CategoryType.TRANSFER, "swap_horiz", true)
+        val txRepo = FakeTxRepository()
+        val viewModel = createViewModel(
+            accounts = listOf(account),
+            cards = listOf(card),
+            categories = listOf(expenseCat, transferCat),
+            txRepo = txRepo,
+        )
+
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        // 1. Debit expense exceeding $500.00 must be blocked
+        viewModel.onAmountChanged("600")
+        advanceUntilIdle()
+        viewModel.saveQuickTransaction()
+        advanceUntilIdle()
+        assertTrue(txRepo.recorded.isEmpty())
+        val afterAccountReject = viewModel.uiState.value as TransactionsUiState.Success
+        assertTrue(afterAccountReject.draft.validationError!!.contains("Saldo insuficiente"))
+
+        // 2. Credit card expense exceeding $200.00 available credit must be blocked
+        viewModel.onCreditCardSelected("card-1")
+        viewModel.onAmountChanged("250")
+        advanceUntilIdle()
+        viewModel.saveQuickTransaction()
+        advanceUntilIdle()
+        assertTrue(txRepo.recorded.isEmpty())
+        val afterCardReject = viewModel.uiState.value as TransactionsUiState.Success
+        assertTrue(afterCardReject.draft.validationError!!.contains("Crédito insuficiente"))
+
+        // 3. Transfer exceeding $500.00 source account balance must be blocked
+        viewModel.onTransactionTypeSelected(TransactionType.TRANSFER)
+        viewModel.onAmountChanged("700")
+        advanceUntilIdle()
+        viewModel.saveQuickTransaction()
+        advanceUntilIdle()
+        assertTrue(txRepo.recorded.isEmpty())
+        val afterTransferReject = viewModel.uiState.value as TransactionsUiState.Success
+        assertTrue(afterTransferReject.draft.validationError!!.contains("Saldo insuficiente"))
+
+        collectJob.cancel()
+    }
+
     private fun createViewModel(
         accounts: List<Account> = emptyList(),
         cards: List<CreditCard> = emptyList(),

@@ -43,8 +43,38 @@ class OfflineTransactionRepository @Inject constructor(
             if (existing != null) {
                 applyBalanceImpact(existing, multiplier = -1L)
             }
+            validateSufficientFunds(transaction)
             transactionDao.upsert(transaction.toEntity())
             applyBalanceImpact(transaction, multiplier = 1L)
+        }
+    }
+
+    private suspend fun validateSufficientFunds(transaction: Transaction) {
+        val cardId = transaction.creditCardId
+        when (transaction.type) {
+            TransactionType.INCOME -> Unit
+
+            TransactionType.EXPENSE -> {
+                if (cardId != null) {
+                    val card = creditCardDao.getById(cardId) ?: return
+                    val availableCredit = (card.creditLimitCents - card.currentBalanceCents).coerceAtLeast(0L)
+                    require(transaction.amountCents <= availableCredit) {
+                        "Crédito insuficiente en ${card.name}"
+                    }
+                } else {
+                    val account = accountDao.getById(transaction.accountId) ?: return
+                    require(transaction.amountCents <= account.balanceCents) {
+                        "Saldo insuficiente en ${account.name}"
+                    }
+                }
+            }
+
+            TransactionType.TRANSFER -> {
+                val account = accountDao.getById(transaction.accountId) ?: return
+                require(transaction.amountCents <= account.balanceCents) {
+                    "Saldo insuficiente en ${account.name}"
+                }
+            }
         }
     }
 

@@ -327,6 +327,39 @@ class OfflineRepositoriesTest {
         repo.recordInstallmentPaid("plan-msi")
         assertTrue(repo.observeActive().first().isEmpty())
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `recordTransaction rejects expense exceeding source account balance`() = runTest {
+        val accountDao = FakeAccountDao(
+            initial = listOf(
+                AccountEntity(
+                    id = "acc-1",
+                    name = "Débito",
+                    type = "CHECKING",
+                    balanceCents = 10_000L,
+                ),
+            ),
+        )
+        val repo = OfflineTransactionRepository(
+            transactionDao = FakeTransactionDao(),
+            accountDao = accountDao,
+            creditCardDao = FakeCreditCardDao(emptyList()),
+            transactionRunner = object : DatabaseTransactionRunner {
+                override suspend fun <R> runInTransaction(block: suspend () -> R): R = block()
+            },
+        )
+        repo.recordTransaction(
+            Transaction(
+                id = "tx-over",
+                accountId = "acc-1",
+                categoryId = DefaultCategoriesSeed.categories.first().id,
+                amountCents = 15_000L,
+                type = TransactionType.EXPENSE,
+                note = "Exceso",
+                occurredAt = Instant.ofEpochMilli(1_760_000_000_000L),
+            ),
+        )
+    }
 }
 
 private class FakeAccountDao(initial: List<AccountEntity>) : AccountDao {
